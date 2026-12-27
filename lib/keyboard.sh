@@ -42,7 +42,7 @@ declare -A COUNTRY_KEYBOARD=(
   [RU]="Russian" [UA]="Ukrainian" [BY]="Belarusian" [KZ]="Kazakh" [KG]="Kyrgyz"
   [TJ]="Tajik" [GE]="Georgian" [MK]="Macedonian" [IL]="Hebrew" [JP]="Japanese"
 )
-for _country in MX AR CO CL PE VE EC GT CU BO DO HN PY SV NI CR PA UY PR; do
+for _country in MX AR CO CL PE VE EC GT CU BO "DO" HN PY SV NI CR PA UY PR; do
   COUNTRY_KEYBOARD[$_country]="Spanish (Latin American)"
 done
 unset _country

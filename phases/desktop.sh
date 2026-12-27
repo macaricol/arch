@@ -86,7 +86,7 @@ EOF
 # login screen.
 install_look_files() {
   local astronaut=/usr/share/sddm/themes/$ASTRONAUT_THEME
-  share 0 700   # the step's bar shares (lib/ui.sh's share): the clone is the big one
+  share 0 700   # the step's bar shares (lib/ui/progress.sh's share): the clone is the big one
   git_clone "$ASTRONAUT_REPO" "$astronaut" as_root
   share 700 1000
   sudo cp -r "$astronaut"/Fonts/* /usr/share/fonts/
@@ -192,7 +192,7 @@ install_desktop_packages() {
 
 install_aur_packages() {
   note "Adding a few extras from the Arch community..."
-  # The step's bar shares (lib/ui.sh's share), one per package, by its
+  # The step's bar shares (lib/ui/progress.sh's share), one per package, by its
   # weight (aur_weight).
   local pkg parts used=0 part
   parts=$(aur_weight "$SETUP_DIR/packages")

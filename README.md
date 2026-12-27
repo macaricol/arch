@@ -125,21 +125,25 @@ mirror is `ISO_MIRROR` in `config.sh`.
     assets/wallpapers/       the wallpapers, installed system-wide and into ~/Pictures/Wallpapers
     assets/icons/YAMIS-Grey/ the icon theme the ARCHMAN look applies, over YAMIS (tools/make-yamis-grey.py)
     assets/skwd-wall/        skwd-wall's settings (config.json)
-    lib/ui.sh                console font/palette, centred step screens, progress bar, facts, run() spinner + setup.log
+    lib/ui.sh                everything on screen, in parts (lib/ui/): console.sh (font, palette, colours), text.sh (centring,
+                             messages), art.sh (logo, Tux), progress.sh (the bar), steps.sh (step screens), facts.sh,
+                             run.sh (run(): spinner + setup.log)
     lib/prompt.sh            validated input, passwords, arrow-key menu, buttons
     lib/system.sh            CPU/GPU detection, pacman/AUR/service helpers, write_file, the installer's paths
     lib/location.sh          the ipinfo.io lookup and what follows from it: timezone, date formats, mirror countries
     lib/keyboard.sh          the keyboard layouts and their question (Wi-Fi screen or install phase)
     phases/install.sh        live ISO: the questions, partition, format, mirrors, pacstrap (+ CPU/GPU drivers),
-                             Wi-Fi carried over, hand off to chroot; then the look question and the restart
+                             Wi-Fi carried over, hand off to chroot; then the look question and the restart;
+                             in parts (phases/install/): drive.sh, base.sh, ending.sh
     phases/chroot.sh         locale, accounts, sudo, boot splash, hibernation, GRUB, then runs desktop.sh as the user
     phases/desktop.sh        the desktop, as the user in the chroot: Plasma, theming, Samba, Steam, AUR
     phases/look.sh           the chosen look, system-wide: login screen, default wallpaper
     phases/wifi.sh           live ISO: the Wi-Fi network list, run by the USB before the installer
     phases/plasma-tweaks.sh  first Plasma session: kwin, Dolphin, brightness, theme, widgets (Apdatifier in the panel),
                              panels, wallpaper picker, icons
-    tools/                   building the USB (build-autoinstall-iso.sh; archauto.sh, its start-up; fb-logo.py, its
-                             splash; ci-build-iso.sh, the monthly build's) and the assets (make-*.py)
+    tools/                   building the USB (build-autoinstall-iso.sh, with iso/: fetch.sh, the official ISO; aur.sh, the
+                             prebuilt packages; extras.sh, icons and widgets; archauto.sh, its start-up; fb-logo.py, its
+                             splash; ci-build-iso.sh, the monthly build's) and the assets (make-*.py; cells.py, shared)
     .github/workflows/iso.yml  the monthly build
     test/                    for testing only, never part of an install:
       rebuild-test.sh          a fresh test round: the USB rebuilt (or --reuse'd), a new VM booted from it (--record: a video)

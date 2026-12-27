@@ -85,7 +85,7 @@ aur_weight() {
 # Both the clone (from
 # aur.archlinux.org, which drops connections now and then) and the build
 # (which downloads the sources) are retried. The clone, a few files, takes
-# the first 5% of the progress bar's current share (lib/ui.sh's share).
+# the first 5% of the progress bar's current share (lib/ui/progress.sh's share).
 #
 # Not in a subshell (env -C changes directory instead): the progress bar's
 # state, moved on by run() during the build, would be lost with it, and the
@@ -133,7 +133,8 @@ regenerate_grub() {
 
 # Prints intel | amd | unknown
 cpu_vendor() {
-  case $(lscpu | awk '/Vendor ID/{print $NF}') in
+  # (Not lscpu's: as root it can print a "BIOS Vendor ID" too.)
+  case $(awk '/^vendor_id/ { print $3; exit }' /proc/cpuinfo) in
     GenuineIntel) echo intel ;;
     AuthenticAMD) echo amd ;;
     *)            echo unknown ;;
@@ -169,9 +170,12 @@ gpu_packages() {
 # "p" rule applies to mmcblk/loop: any device name ending in a digit).
 partition_path() { if [[ $1 =~ [0-9]$ ]]; then echo "${1}p$2"; else echo "${1}$2"; fi; }
 
+# repo_name URL — a repo's name: its URL's last part, without .git.
+repo_name() { local name=${1##*/}; echo "${name%.git}"; }
+
 # git_clone URL DEST [as_root] — shallow clone into a fresh directory,
 # retried. as_root clones into a directory only root can write.
-git_clone() { local name=${1##*/}; retry 5 fresh_clone "$@" || die "Couldn't download ${name%.git}. Check your internet connection."; }
+git_clone() { retry 5 fresh_clone "$@" || die "Couldn't download $(repo_name "$1"). Check your internet connection."; }
 fresh_clone() {
   ${3:-} rm -rf "$2"
   run ${3:-} git clone --progress --depth 1 "$1" "$2"   # --progress: for the bar

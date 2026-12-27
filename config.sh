@@ -17,7 +17,7 @@ TAGLINE='ARCHMAN · KDE Plasma'
 # palette 01050E near-black, 021742 navy, 033574 blue, A80440 crimson,
 # F3065E neon pink, and FFC400 Pac-Man yellow; the grey-white text,
 # blue-grey hints, amber warnings and red-orange errors are tints added for
-# roles it has no colour for. How lib/ui.sh uses them:
+# roles it has no colour for. How lib/ui uses them:
 #   0 background · 2 the logo's extrusion · 3 Pac-Man (in the logo, the
 #   tags and the spinner) · 6 the logo's letters
 #   4 empty progress bar, unselected buttons · 5 Tux's splat (the hints'

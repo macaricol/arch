@@ -160,7 +160,7 @@ hand_over_to_user() {
 # a first boot: all of it works in the chroot, on the live system's network,
 # so the machine reboots once, straight into SDDM. A temporary sudo rule
 # stands in for the password the phase would otherwise ask for, and the
-# progress bar carries on from the install phase's (lib/ui.sh's screen_env).
+# progress bar carries on from the install phase's (lib/ui/steps.sh's screen_env).
 run_desktop_phase() {
   local rule=/etc/sudoers.d/90-arch-setup-install
   write_sudoers "$rule" "$USER_NAME ALL=(ALL:ALL) NOPASSWD: ALL"

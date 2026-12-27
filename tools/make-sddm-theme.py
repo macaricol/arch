@@ -94,7 +94,7 @@ def draw_lock(font):
 def render(font, lines, colours=None, palette=None, rgb=None):
     """Text drawn with the font's glyphs, one cell per character, as colours:
     rgb for every glyph pixel, or with colours (lines of hex digits
-    fg * 4 + bg, as lib/ui.sh's logo_lines reads them) the palette's slot
+    fg * 4 + bg, as lib/ui/art.sh's logo_lines reads them) the palette's slot
     for each; the background (0) is transparent."""
     index = {}
     for i, entry in enumerate(font["table"]):
@@ -143,7 +143,7 @@ def main():
     # 8x16's 5, the nearest a crisp round dot gets to half as big again.
     png(OUT / "dot.png", render(fonts.load(fonts.OUT / "sun12x22.psfu.gz"), [fonts.DOT], rgb=text))
 
-    # The roles lib/ui.sh gives the palette's slots.
+    # The roles lib/ui gives the palette's slots.
     (OUT / "theme.conf").write_text(f"""[General]
 tagline={config("$TAGLINE")}
 background=#{palette[0]}

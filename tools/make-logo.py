@@ -19,7 +19,7 @@ character U+E100 + its bit pattern (bit 0 top-left, bit 1 top-right, then
 row by row), which tools/make-console-fonts.py draws into the console fonts.
 Each .txt has a .colors file beside it: a hex digit a cell, its character's
 colour times 4 plus its background's (see DARK, LETTER, SHADE, PAC below).
-lib/ui.sh shows logo-hd.txt only on the console, where those fonts are
+lib/ui/art.sh shows logo-hd.txt only on the console, where those fonts are
 loaded, and logo.txt everywhere else: the same design at half the
 resolution, in half blocks only, which every font has, with solid letters
 (there's no room for outlines).
@@ -38,19 +38,13 @@ import struct
 import subprocess
 import zlib
 
+from cells import BLOCKS, LOGO_PATTERNS, PUA, write
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets" / "logo"
 ARCH_SVG = pathlib.Path("/usr/share/pixmaps/archlinux-logo.svg")
 WIDTH, HEIGHT = 158, 28        # pixels: 79 x 7 cells of 2 x 4 (the console has 80)
 CELL_W, CELL_H = 2, 4
-PUA = 0xE100                   # + the cell's bit pattern
-# At most this many distinct patterns; beyond it, the rarest are drawn with
-# their nearest neighbour instead. The console fonts have room for 71 cells
-# beside tools/make-console-fonts.py's other glyphs (default8x16, the
-# tightest: 82 spare slots, 11 of them taken), shared with the patterns
-# tools/make-tux.py adds (its NEW_PATTERNS, 15): the logo's plus those must
-# stay within 71.
-MAX_PATTERNS = 71 - 15
 
 # The two versions' proportions. Full: 2 px units, 24 px letters, a 3 px
 # extrusion, 2 px outlines. Plain (half the resolution) has no room for
@@ -226,7 +220,7 @@ def erode(g, n):
 
 # Colours: the background, the letters, the extrusion, and Pac-Man (the C)
 # in his own yellow. On the console they are palette slots 0, 6, 2 and 3
-# (lib/ui.sh's logo_lines).
+# (lib/ui/art.sh's logo_lines).
 DARK, LETTER, SHADE, PAC = 0, 1, 2, 3
 
 
@@ -283,7 +277,8 @@ def compose(unit, top, shadow, outline, width, height):
 
 def limit_patterns(lines, named):
     """Merges the rarest private-use patterns into their nearest (fewest
-    pixels apart) remaining one until at most MAX_PATTERNS are left."""
+    pixels apart) remaining one until at most LOGO_PATTERNS are left, what
+    the console fonts have room for."""
     def pattern(c):
         return ord(c) - PUA if ord(c) >= PUA else next((b for b, n in named.items() if n == c), None)
     counts = {}
@@ -291,7 +286,7 @@ def limit_patterns(lines, named):
         for c in line:
             if ord(c) >= PUA:
                 counts[c] = counts.get(c, 0) + 1
-    while len(counts) > MAX_PATTERNS:
+    while len(counts) > LOGO_PATTERNS:
         rare = min(counts, key=counts.get)
         n = counts.pop(rare)
         near = min(list(counts) + list(named.values()), key=lambda c: bin(pattern(c) ^ pattern(rare)).count("1"))
@@ -337,21 +332,16 @@ def cells(canvas, cell_w, cell_h, named):
     return lines, colours, used
 
 
-def write(name, lines, colours):
-    (OUT / f"{name}.txt").write_text("\n".join(lines) + "\n")
-    (OUT / f"{name}.colors").write_text("\n".join(colours) + "\n")
-
-
 def main():
     # Double resolution: 2 x 4 pixels a cell. Only characters every console
     # font has are used as themselves (▌▐ aren't in latarcyrheb).
-    hd, colours, used = cells(compose(**FULL), CELL_W, CELL_H, {0xFF: "█", 0x0F: "▀", 0xF0: "▄"})
-    write("logo-hd", hd, colours)
+    hd, colours, used = cells(compose(**FULL), CELL_W, CELL_H, {b: c for b, c in BLOCKS.items() if b})
+    write(OUT, "logo-hd", hd, colours)
     print(f"logo-hd.txt: {len(hd)} rows, {len(used)} cell patterns needing glyphs")
     # Half resolution: 1 x 2 pixels a cell, half blocks only.
     plain, colours, used = cells(compose(**PLAIN), 1, 2, {3: "█", 1: "▀", 2: "▄"})
     assert not used
-    write("logo", plain, colours)
+    write(OUT, "logo", plain, colours)
     print(f"logo.txt: {len(plain)} rows")
 
 

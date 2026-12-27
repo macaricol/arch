@@ -13,7 +13,7 @@ source "$share/archauto.conf"
 
 # Font first: of the patched ones, the nearest ~48 rows with 80+ columns,
 # picked here once and handed on (CONSOLE_FONT), so the Wi-Fi screen and the
-# installer keep it (lib/ui.sh's scale_console_font) and nothing jumps.
+# installer keep it (lib/ui/console.sh's scale_console_font) and nothing jumps.
 # The quiet boot leaves the framebuffer console's takeover deferred until
 # something is printed, and until then setfont fails: print, then wait for
 # the takeover (asynchronous) to accept a font. A visible character, as the
@@ -41,7 +41,7 @@ setfont -C /dev/tty1 "${best:-default8x16}" 2>/dev/null
 for i in "${!CONSOLE_PALETTE[@]}"; do printf '\e]P%X%s' "$i" "${CONSOLE_PALETTE[i]}"; done
 printf '\e[0m\e[?25l'
 
-# center TEXT COLOUR [WIDTH] — as lib/ui.sh's center, in one SGR colour (or
+# center TEXT COLOUR [WIDTH] — as lib/ui/text.sh's center, in one SGR colour (or
 # none, for text already coloured: then WIDTH is its width without escapes)
 center() {
   local LC_ALL=C.UTF-8 pad=$(( ($(stty size < /dev/tty | cut -d' ' -f2) - ${3:-${#1}}) / 2 ))
@@ -106,7 +106,7 @@ show_splash() {
   local geometry
   printf '\e[2J\e[H'
   LOGO_BOTTOM=0 SCREEN_HEIGHT=0
-  # The logo's four colours by palette slot, as lib/ui.sh's logo_lines has them.
+  # The logo's four colours by palette slot, as lib/ui/art.sh's logo_lines has them.
   if geometry=$(python3 "$share/fb-logo.py" "$share/logo-hd.txt" "$share/logo-hd.colors" \
                   "${CONSOLE_PALETTE[0]}" "${CONSOLE_PALETTE[6]}" "${CONSOLE_PALETTE[2]}" "${CONSOLE_PALETTE[3]}" \
                   2>/dev/null); then
