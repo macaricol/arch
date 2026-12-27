@@ -111,6 +111,16 @@ if (( ${#missing_commands[@]} )); then
   exit 1
 fi
 (( EUID == 0 )) || { echo "Must be run as root (needed to loop-mount the EFI image): sudo $0 $*" >&2; exit 1; }
+# Mounting the EFI image, near the end, takes the loop driver; after a kernel
+# update, the running kernel's modules are gone from disk, loop's included.
+# Opening its control device loads it, if it can be; /proc/devices then lists
+# it. (Not losetup -f: as root it succeeds without the driver. And the
+# directory too, as in a container it's never there, but loop works.)
+{ true < /dev/loop-control; } 2>/dev/null || true
+if ! grep -q ' loop$' /proc/devices && [[ ! -d /usr/lib/modules/$(uname -r) ]]; then
+  echo "The kernel was updated, reboot before proceeding." >&2
+  exit 1
+fi
 
 # On disk (/var/tmp), not in /tmp: that's usually RAM (tmpfs), and the live
 # system unpacked is some 3.5 GB, then repacked beside itself.
