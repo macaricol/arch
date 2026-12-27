@@ -140,7 +140,14 @@ fi
 
 started=$SECONDS network=0
 if (( WIFI_TEST )); then
-  wifi_test_wait_station   # and straight to the Wi-Fi screen, cable or not
+  # Straight to the Wi-Fi screen, cable or not. Without the simulated
+  # networks, say so: going on by the cable, the test would seem to pass.
+  wifi_test_wait_station || {
+    kill "$checking" 2>/dev/null
+    give_up "The simulated Wi-Fi didn't start" \
+      "This USB was built with --wifi-test. What went wrong is in" \
+      "/run/wifi-test.log (Alt+F2 for a console: root, no password)."
+  }
 else
   wait_online 8 && network=1
 fi

@@ -144,8 +144,11 @@ mirror is `ISO_MIRROR` in `config.sh`.
     tools/                   building the USB (build-autoinstall-iso.sh, with iso/: fetch.sh, the official ISO; aur.sh, the
                              prebuilt packages; extras.sh, icons and widgets; archauto.sh, its start-up; fb-logo.py, its
                              splash; ci-build-iso.sh, the monthly build's) and the assets (make-*.py; cells.py, shared)
-    .github/workflows/iso.yml  the monthly build
+    .github/workflows/       iso.yml, the monthly build; check.yml, test/check.sh on every push
     test/                    for testing only, never part of an install:
+      check.sh                 every check that needs no VM, in seconds: run it before pushing
+      unit.sh, lib.sh          the functions that only work something out, and what the tests share
+      screens.py               the Wi-Fi screen, the questions and the steps, in a terminal, with stand-ins for iwd and the rest
       rebuild-test.sh          a fresh test round: the USB rebuilt (or --reuse'd), a new VM booted from it (--record: a video)
       new-test-vm.sh           the VirtualBox VM itself
       test-plasma-layout.sh    the first login's panel layout, dry run, without touching a desktop
@@ -174,6 +177,21 @@ the surround-upmix settings (`UPMIX_*`), the screens' brightness
 (`BRIGHTNESS`), the SDDM theme, the wallpapers (`WALLPAPERS_DIR`) and the
 one applied (`WALLPAPER`), the icon theme and the one applied over it
 (`ICON_THEME`, `ICON_THEME_APPLIED`), Plasma widgets, and the Samba workgroup.
+
+## Testing
+
+    test/check.sh
+
+runs in a few seconds, with no VM and no root: syntax, shellcheck, the
+functions, and the installer's own screens in a terminal, keys typed and
+all. It installs nothing. GitHub runs it on every push. shellcheck and
+qt6-declarative are optional; what they check is skipped without them.
+
+What it can't reach is the USB itself and an actual install. For that,
+`test/rebuild-test.sh` builds the USB image and boots a VirtualBox VM from
+it. Run it as your user; it installs from the branch checked out, as pushed
+to GitHub. The last round's VM and image are only deleted once the new
+image is built.
 
 ## Design notes
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# A fresh test round: deletes the test VM and the last USB image, builds the
-# image again from the official Arch ISO, and creates and starts a new VM
-# with it.
+# A fresh test round: builds the USB image again from the official Arch ISO,
+# then deletes the test VM and the last image, and creates and starts a new
+# VM with the new one. A build that fails leaves the last round's as it was.
 #
 #   test/rebuild-test.sh [--wifi-test] [--record] [--reuse] [OFFICIAL_ISO]
 #
@@ -56,6 +56,18 @@ if [[ $ahead != 0 ]] || [[ -n $(git status --porcelain --untracked-files=no) ]];
   echo
 fi
 
+if (( reuse )); then
+  echo "==> Reusing $image (built $(date -r "$image" '+%Y-%m-%d %H:%M'))"
+else
+  # Under another name until it's whole; what a failed build leaves is removed.
+  new=new-$image
+  trap 'rm -f "$new"' EXIT
+  rm -f "$new"
+  echo "==> Building $image from $official, for branch $branch"
+  sudo BRANCH="$branch" tools/build-autoinstall-iso.sh "${build_options[@]}" "$official" "$new"
+  sudo chown "$(id -u):$(id -g)" "$new"   # yours, not root's
+fi
+
 echo "==> Deleting the test VM ($vm)"
 if VBoxManage showvminfo "$vm" &>/dev/null; then
   VBoxManage controlvm "$vm" poweroff &>/dev/null || true
@@ -75,16 +87,7 @@ else
   echo "    (there wasn't one)"
 fi
 
-if (( reuse )); then
-  echo "==> Reusing $image (built $(date -r "$image" '+%Y-%m-%d %H:%M'))"
-else
-  echo "==> Deleting $image"
-  sudo rm -f "$image"
-
-  echo "==> Building $image from $official, for branch $branch"
-  sudo BRANCH="$branch" tools/build-autoinstall-iso.sh "${build_options[@]}" "$official" "$image"
-  sudo chown "$(id -u):$(id -g)" "$image"   # yours, so the next round needn't sudo to delete it
-fi
+(( reuse )) || mv -f "$new" "$image"
 
 echo "==> Creating the test VM"
 test/new-test-vm.sh "${vm_options[@]}" "$image" "$vm"

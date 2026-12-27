@@ -114,35 +114,52 @@ configure_new_system() {
 # /var/lib/iwd: phases/wifi.sh's) as NetworkManager
 # connections on the new system, so it's online from its first boot: the
 # first Plasma session downloads its widgets and icons. Root-only files, as
-# they hold the passwords. iwd names a file by the network's name, or "="
-# and the name in hex when it has other characters than letters, digits,
-# - and _; NetworkManager then gets the name as its bytes.
+# they hold the passwords.
 carry_wifi_networks() {
-  local file base ssid name security secret hex i escapes dir=/mnt/etc/NetworkManager/system-connections
+  local file dir=/mnt/etc/NetworkManager/system-connections
   for file in /var/lib/iwd/*.psk /var/lib/iwd/*.open; do
-    [[ -f $file ]] || continue
-    base=${file##*/} base=${base%.*}
-    if [[ $base == =* ]]; then
-      # Hex, two digits a byte: the name as text (for its id and file), and
-      # the SSID as NetworkManager takes raw bytes, "104;105;" for "hi".
-      hex=${base#=} escapes='' ssid=''
-      [[ $hex =~ ^([0-9a-fA-F]{2})+$ ]] || continue
-      for (( i = 0; i < ${#hex}; i += 2 )); do
-        escapes+="\\x${hex:i:2}" ssid+="$(( 16#${hex:i:2} ));"
-      done
-      printf -v name '%b' "$escapes"
-    else
-      name=$base ssid=$base
-    fi
-    security=''
-    if [[ $file == *.psk ]]; then
-      secret=$(sed -n 's/^Passphrase=//p' "$file" | head -1)
-      [[ -n $secret ]] || secret=$(sed -n 's/^PreSharedKey=//p' "$file" | head -1)
-      [[ -n $secret ]] || continue
-      printf -v security '[wifi-security]\nkey-mgmt=wpa-psk\npsk=%s\n' "$secret"
-    fi
-    printf '[connection]\nid=%s\ntype=wifi\n\n[wifi]\nmode=infrastructure\nssid=%s\n\n%s\n[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n' \
-      "$name" "$ssid" "$security" | write_file "$dir/${name//\//_}.nmconnection" 600
-    printf 'Wi-Fi carried over: %s\n' "$name" >> "$LOG_FILE"
+    [[ -f $file ]] && nm_connection "$file" || continue
+    write_file "$dir/${NM_NAME//\//_}.nmconnection" 600 <<< "$NM_CONNECTION"
+    printf 'Wi-Fi carried over: %s\n' "$NM_NAME" >> "$LOG_FILE"
   done
+}
+
+# nm_connection FILE — iwd's FILE for a network as a NetworkManager
+# connection, in NM_CONNECTION, and the network's name in NM_NAME; fails
+# for one it can't make sense of. iwd names a file by the network's name, or
+# "=" and the name in hex when it has other characters than letters,
+# digits, spaces, - and _; NetworkManager then gets the name as its bytes.
+nm_connection() {
+  local file=$1 base ssid secret='' security='' hex i escapes=''
+  base=${file##*/} base=${base%.*}
+  if [[ $base == =* ]]; then
+    # Hex, two digits a byte: the name as text (for its id and file), and
+    # the SSID as NetworkManager takes raw bytes, "104;105;" for "hi".
+    hex=${base#=} ssid=''
+    [[ $hex =~ ^([0-9a-fA-F]{2})+$ ]] || return 1
+    for (( i = 0; i < ${#hex}; i += 2 )); do
+      escapes+="\\x${hex:i:2}" ssid+="$(( 16#${hex:i:2} ));"
+    done
+    printf -v NM_NAME '%b' "$escapes"
+  else
+    NM_NAME=$base ssid=$(keyfile_value "$base")
+  fi
+  if [[ $file == *.psk ]]; then
+    # As iwd wrote it: both files escape values the same way.
+    secret=$(sed -n '/^Passphrase=/{ s///p; q }' "$file")
+    [[ -n $secret ]] || secret=$(sed -n '/^PreSharedKey=/{ s///p; q }' "$file")
+    [[ -n $secret ]] || return 1
+    security=$'[wifi-security]\nkey-mgmt=wpa-psk\npsk='$secret$'\n\n'
+  fi
+  printf -v NM_CONNECTION '[connection]\nid=%s\ntype=wifi\n\n[wifi]\nmode=infrastructure\nssid=%s\n\n%s[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto' \
+    "$(keyfile_value "$NM_NAME")" "$ssid" "$security"
+}
+
+# keyfile_value TEXT — TEXT as a key file's value: a network can be called
+# anything, line breaks included, which would otherwise add lines of its own.
+keyfile_value() {
+  local text=${1//\\/\\\\}
+  text=${text//$'\n'/\\n} text=${text//$'\r'/\\r} text=${text//$'\t'/\\t}
+  [[ $text != ' '* ]] || text="\\s${text# }"
+  printf '%s' "$text"
 }

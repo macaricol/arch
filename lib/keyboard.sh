@@ -4,7 +4,7 @@
 # install phase. The choice made on the Wi-Fi screen is kept in
 # KEYBOARD_CHOICE_FILE for the installer, which then doesn't ask again.
 
-KEYBOARD_CHOICE_FILE=/run/archman-keyboard
+KEYBOARD_CHOICE_FILE=${KEYBOARD_CHOICE_FILE:-/run/archman-keyboard}
 
 # The keyboard layouts offered, as "label|console keymap|X11 layout|X11
 # variant": Omarchy's list (basecamp/omarchy, install/provisioning/
