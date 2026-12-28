@@ -125,25 +125,32 @@ mirror is `ISO_MIRROR` in `config.sh`.
     assets/wallpapers/       the wallpapers, installed system-wide and into ~/Pictures/Wallpapers
     assets/icons/YAMIS-Grey/ the icon theme the ARCHMAN look applies, over YAMIS (tools/make-yamis-grey.py)
     assets/skwd-wall/        skwd-wall's settings (config.json)
-    lib/ui.sh                console font/palette, centred step screens, progress bar, facts, run() spinner + setup.log
+    lib/ui.sh                everything on screen, in parts (lib/ui/): console.sh (font, palette, colours), text.sh (centring,
+                             messages), art.sh (logo, Tux), progress.sh (the bar), steps.sh (step screens), facts.sh,
+                             run.sh (run(): spinner + setup.log)
     lib/prompt.sh            validated input, passwords, arrow-key menu, buttons
     lib/system.sh            CPU/GPU detection, pacman/AUR/service helpers, write_file, the installer's paths
     lib/location.sh          the ipinfo.io lookup and what follows from it: timezone, date formats, mirror countries
     lib/keyboard.sh          the keyboard layouts and their question (Wi-Fi screen or install phase)
     phases/install.sh        live ISO: the questions, partition, format, mirrors, pacstrap (+ CPU/GPU drivers),
-                             Wi-Fi carried over, hand off to chroot; then the look question and the restart
+                             Wi-Fi carried over, hand off to chroot; then the look question and the restart;
+                             in parts (phases/install/): drive.sh, base.sh, ending.sh
     phases/chroot.sh         locale, accounts, sudo, boot splash, hibernation, GRUB, then runs desktop.sh as the user
     phases/desktop.sh        the desktop, as the user in the chroot: Plasma, theming, Samba, Steam, AUR
     phases/look.sh           the chosen look, system-wide: login screen, default wallpaper
     phases/wifi.sh           live ISO: the Wi-Fi network list, run by the USB before the installer
     phases/plasma-tweaks.sh  first Plasma session: kwin, Dolphin, brightness, theme, widgets (Apdatifier in the panel),
                              panels, wallpaper picker, icons
-    tools/                   building the USB (build-autoinstall-iso.sh; archauto.sh, its start-up; fb-logo.py, its
-                             splash; ci-build-iso.sh, the monthly build's) and the assets (make-*.py)
-    .github/workflows/iso.yml  the monthly build
+    tools/                   building the USB (build-autoinstall-iso.sh, with iso/: fetch.sh, the official ISO; aur.sh, the
+                             prebuilt packages; extras.sh, icons and widgets; archauto.sh, its start-up; fb-logo.py, its
+                             splash; ci-build-iso.sh, the monthly build's) and the assets (make-*.py; cells.py, shared)
+    .github/workflows/       iso.yml, the monthly build; check.yml, test/check.sh on every push
     test/                    for testing only, never part of an install:
-      rebuild-test.sh          a fresh test round: the USB rebuilt (or --reuse'd), a new VM booted from it (--record: a video)
-      new-test-vm.sh           the VirtualBox VM itself
+      check.sh                 every check that needs no VM, in seconds: run it before pushing
+      unit.sh, lib.sh          the functions that only work something out, and what the tests share
+      screens.py               the Wi-Fi screen, the questions and the steps, in a terminal, with stand-ins for iwd and the rest
+      start-test-run.sh        a fresh test round: the USB rebuilt (or --reuse'd), a new VM booted from it (--record: a video)
+      build-test-vm.sh         the VirtualBox VM itself
       test-plasma-layout.sh    the first login's panel layout, dry run, without touching a desktop
       wifi-test.sh             simulated Wi-Fi networks, on a USB built --wifi-test only
 
@@ -170,6 +177,21 @@ the surround-upmix settings (`UPMIX_*`), the screens' brightness
 (`BRIGHTNESS`), the SDDM theme, the wallpapers (`WALLPAPERS_DIR`) and the
 one applied (`WALLPAPER`), the icon theme and the one applied over it
 (`ICON_THEME`, `ICON_THEME_APPLIED`), Plasma widgets, and the Samba workgroup.
+
+## Testing
+
+    test/check.sh
+
+runs in a few seconds, with no VM and no root: syntax, shellcheck, the
+functions, and the installer's own screens in a terminal, keys typed and
+all. It installs nothing. GitHub runs it on every push. shellcheck and
+qt6-declarative are optional; what they check is skipped without them.
+
+What it can't reach is the USB itself and an actual install. For that,
+`test/start-test-run.sh` builds the USB image and boots a VirtualBox VM from
+it. Run it as your user; it installs from the branch checked out, as pushed
+to GitHub. The last round's VM and image are only deleted once the new
+image is built.
 
 ## Design notes
 

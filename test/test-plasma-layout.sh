@@ -23,11 +23,11 @@ trap 'rm -rf "$work"' EXIT
 # plasmashellrc writes it makes after.
 (
   source config.sh
+  source phases/plasma-tweaks.sh   # functions only; what they'd call, replaced below
   SETUP_DIR=$PWD HOME=$work/home
   note() { :; }
   plasma_script() { printf '%s' "$1" > "$work/layout.js"; printf '2 main\n26 left\n30 centre\n'; }
   kwriteconfig6() { echo "  $*" >> "$work/plasmashellrc.txt"; }
-  eval "$(sed -n '/^configure_desktop_layout() {/,/^}/p; /^panel_view() {/,/^}/p' phases/plasma-tweaks.sh)"
   configure_desktop_layout
 )
 

@@ -115,7 +115,7 @@ set_lock_screen_wallpaper() {
 install_plasmoids() {
   local repo name tmp package
   for repo in "${PLASMOID_REPOS[@]}"; do
-    name=${repo##*/} name=${name%.git}
+    name=$(repo_name "$repo")
     tmp=''
     package=$SETUP_DIR/extras/plasmoids/$name/package
     if [[ ! -d $package ]]; then

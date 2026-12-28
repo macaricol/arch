@@ -12,11 +12,11 @@ behind him with spiky arms and drops. The splat's shape comes from SEED
 Two drawings of the same picture, 64 x 23 cells. tux-hd at the logo's
 resolution, 2 x 4 pixels a cell, in the cell patterns tools/make-logo.py
 draws (the private-use character U+E100 + its bits, or a block character):
-those the logo uses, and at most NEW_PATTERNS more of its own, which
+those the logo uses, and at most TUX_PATTERNS more of its own, which
 tools/make-console-fonts.py adds to the console fonts with the logo's; any
 other pattern is drawn as its nearest. tux, 1 x 2 pixels a cell in half
-blocks, for when those fonts aren't loaded (lib/ui.sh's tux_lines picks,
-as logo_file does).
+blocks, for when those fonts aren't loaded (lib/ui/art.sh's tux_lines picks,
+as logo_lines does).
 
 Each .colors line gives each cell two characters: its character's colour
 and its background's, palette slots as hex digits, "." for none (whatever
@@ -26,7 +26,7 @@ CONSOLE_PALETTE), and the white belly, 15, comes out as 7 with that font.
 
 Needs ffmpeg, to read the image. Run it again to change the drawing, and
 after tools/make-logo.py (the patterns it shares); then
-tools/make-console-fonts.py, for the new patterns' glyphs (lib/ui.sh needs
+tools/make-console-fonts.py, for the new patterns' glyphs (lib/ui needs
 no change). The output is committed:
   tools/make-tux.py
 """
@@ -36,19 +36,15 @@ import pathlib
 import random
 import subprocess
 
+import cells
+from cells import BLOCKS, PUA, TUX_PATTERNS
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets" / "tux"
 LOGO = ROOT / "assets" / "logo" / "logo-hd.txt"
 COLS, ROWS = 64, 23      # cells
 SEED = 3
-# The console fonts' room, beyond the logo's patterns: 71 spare slots for
-# cells, shared with tools/make-logo.py (its MAX_PATTERNS, 71 - 15).
-NEW_PATTERNS = 15
 BLACK, YELLOW, SPLAT, WHITE = 0, 3, 5, 15
-# How the cell patterns name their bits (tools/make-logo.py): bit n is row
-# n // 2, column n % 2 of a 2 x 4 cell; four of them are block characters.
-NAMED = {0: " ", 0xFF: "█", 0x0F: "▀", 0xF0: "▄"}
-PUA = 0xE100
 
 
 def picture(cell_w, cell_h):
@@ -164,8 +160,7 @@ def hexd(c):
 def write(name, lines, colours):
     lines = [l.rstrip() for l in lines]
     colours = [c[:2 * len(l)] for l, c in zip(lines, colours)]
-    (OUT / f"{name}.txt").write_text("\n".join(lines) + "\n")
-    (OUT / f"{name}.colors").write_text("\n".join(colours) + "\n")
+    cells.write(OUT, name, lines, colours)
 
 
 def half_blocks(px):
@@ -191,7 +186,7 @@ def half_blocks(px):
 def logo_cells(px):
     """2 x 4 pixels a cell, as the logo's patterns: the bits are the
     character's pixels. Patterns the logo doesn't use are limited to the
-    NEW_PATTERNS most frequent; the rest become their nearest kept one."""
+    TUX_PATTERNS most frequent; the rest become their nearest kept one."""
     grid = []
     for y in range(0, len(px), 4):
         row = []
@@ -202,15 +197,15 @@ def logo_cells(px):
             row.append((bits, fg, bg))
         grid.append(row)
     logo = {ord(c) - PUA for c in LOGO.read_text() if ord(c) >= PUA}
-    counts = collections.Counter(b for row in grid for b, _, _ in row if b not in NAMED and b not in logo)
-    keep = logo | set(NAMED) | {b for b, _ in counts.most_common(NEW_PATTERNS)}
+    counts = collections.Counter(b for row in grid for b, _, _ in row if b not in BLOCKS and b not in logo)
+    keep = logo | set(BLOCKS) | {b for b, _ in counts.most_common(TUX_PATTERNS)}
     nearest = {b: min(keep, key=lambda k: bin(k ^ b).count("1")) for b in counts if b not in keep}
     lines, colours = [], []
     for row in grid:
         line = attrs = ""
         for bits, fg, bg in row:
             bits = nearest.get(bits, bits)
-            line += NAMED.get(bits) or chr(PUA + bits)
+            line += BLOCKS.get(bits) or chr(PUA + bits)
             attrs += ".." if bits == 0 else hexd(fg) + hexd(bg)   # (an empty cell: nothing there)
         lines.append(line)
         colours.append(attrs)

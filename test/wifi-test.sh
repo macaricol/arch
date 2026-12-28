@@ -57,11 +57,13 @@ wifi_test_setup() {
 
 # wifi_test_wait_station — iwd deletes and re-creates the interface of a
 # radio it takes over: waits for the one left to it, or the start-up's
-# check for Wi-Fi finds none at all.
+# check for Wi-Fi finds none at all. Fails when there's still none after 10 s.
 wifi_test_wait_station() {
+  local found=1
   for _ in {1..20}; do
-    compgen -G '/sys/class/net/*/wireless' > /dev/null && break
+    compgen -G '/sys/class/net/*/wireless' > /dev/null && { found=0; break; }
     sleep 0.5
   done
   ls /sys/class/net >> /run/wifi-test.log 2>&1
+  return "$found"
 }

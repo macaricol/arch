@@ -4,7 +4,7 @@
 # install phase. The choice made on the Wi-Fi screen is kept in
 # KEYBOARD_CHOICE_FILE for the installer, which then doesn't ask again.
 
-KEYBOARD_CHOICE_FILE=/run/archman-keyboard
+KEYBOARD_CHOICE_FILE=${KEYBOARD_CHOICE_FILE:-/run/archman-keyboard}
 
 # The keyboard layouts offered, as "label|console keymap|X11 layout|X11
 # variant": Omarchy's list (basecamp/omarchy, install/provisioning/
@@ -42,7 +42,7 @@ declare -A COUNTRY_KEYBOARD=(
   [RU]="Russian" [UA]="Ukrainian" [BY]="Belarusian" [KZ]="Kazakh" [KG]="Kyrgyz"
   [TJ]="Tajik" [GE]="Georgian" [MK]="Macedonian" [IL]="Hebrew" [JP]="Japanese"
 )
-for _country in MX AR CO CL PE VE EC GT CU BO DO HN PY SV NI CR PA UY PR; do
+for _country in MX AR CO CL PE VE EC GT CU BO "DO" HN PY SV NI CR PA UY PR; do
   COUNTRY_KEYBOARD[$_country]="Spanish (Latin American)"
 done
 unset _country

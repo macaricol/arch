@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Builds assets/consolefonts/: the three console fonts lib/ui.sh picks
-from, each with these glyphs added:
+"""Builds assets/consolefonts/: the three console fonts tools/archauto.sh
+picks from, each with these glyphs added:
 
   ᗧ (U+15E7)     Pac-Man, mouth open to the right: the spinner's
   ⬤ (U+2B24)     Pac-Man, mouth closed: the same circle, for its chomp
@@ -16,7 +16,7 @@ from, each with these glyphs added:
                  and assets/tux/tux-hd.txt (tools/make-tux.py): each a 2 x 4
                  grid of blocks, bit n set for each one filled
   ▏▎▍▌▋▊▉        left eighths of a cell, for the progress bar's leading edge
-                 (lib/ui.sh's draw_progress); the fonts that already have
+                 (lib/ui/progress.sh's draw_progress); the fonts that already have
                  one (▌) keep theirs
   ←→↑↓           arrows, for the lists' and buttons' key hints (lib/
                  prompt.sh), in the fonts without them (latarcyrheb-sun32,
@@ -38,6 +38,8 @@ import gzip
 import math
 import pathlib
 import struct
+
+from cells import PUA
 
 FONTS = ("default8x16", "sun12x22", "latarcyrheb-sun32")
 SOURCE = pathlib.Path("/usr/share/kbd/consolefonts")
@@ -83,8 +85,8 @@ def load(path):
 def save(font, path):
     body = b"".join(font["glyphs"]) + b"".join(t + b"\xff" for t in font["table"])
     path.parent.mkdir(parents=True, exist_ok=True)
-    with gzip.open(path, "wb") as f:
-        f.write(font["header"] + body)
+    # (No time in the gzip header: the same font, the same file.)
+    path.write_bytes(gzip.compress(font["header"] + body, mtime=0))
 
 
 def chars_of(entry):
@@ -235,8 +237,8 @@ def main():
         h = font["height"]
         glyphs += [(UPPER_QUARTER, draw_rows(font, 0, round(h / 4))),
                    (LOWER_QUARTER, draw_rows(font, round(h * 3 / 4), h))]
-        cells = sorted({c for art in ART for c in art.read_text() if ord(c) >= 0xE100})
-        glyphs += [(c, draw_cell(font, ord(c) - 0xE100)) for c in cells]
+        cells = sorted({c for art in ART for c in art.read_text() if ord(c) >= PUA})
+        glyphs += [(c, draw_cell(font, ord(c) - PUA)) for c in cells]
         have = set("".join(chars_of(t) for t in font["table"]))
         glyphs += [(c, draw_eighth(font, k)) for k, c in enumerate(EIGHTHS, 1) if c not in have]
         glyphs += [(c, draw_arrow(font, c)) for c in ARROWS if c not in have]

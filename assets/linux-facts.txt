@@ -1,4 +1,4 @@
-# Linux facts, shown one at a time while the installer works (lib/ui.sh's
+# Linux facts, shown one at a time while the installer works (lib/ui/facts.sh's
 # facts_tick), each for as long as it takes to read: the first one here
 # always first, then the others in a random order. One per line; lines
 # starting with # and empty ones are skipped. Plain ASCII punctuation: the
