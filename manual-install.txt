@@ -1,0 +1,212 @@
+# ARCHMAN BY HAND, from the official Arch ISO (archlinux.org/download), booted in UEFI mode.
+# ERASES THE WHOLE DRIVE IN D. Steps 1-6 on the ISO, 7-9 after the first login.
+# If a download fails, run the same line again.
+# This machine: AMD CPU and graphics, 14 GB RAM, NVMe drive, Portuguese keyboard.
+
+
+# 1. KEYBOARD AND NETWORK (with a cable, skip iwctl)
+
+loadkeys pt-latin1
+iwctl device list
+iwctl station wlan0 scan
+iwctl station wlan0 get-networks
+iwctl station wlan0 connect "NETWORK NAME"
+ping -c 3 archlinux.org
+
+
+# 2. DRIVE (check the name with lsblk first; everything on D is lost)
+
+lsblk -o NAME,SIZE,MODEL
+D=/dev/nvme0n1
+wipefs -af $D
+sgdisk -Z $D
+sgdisk -n1:0:+512M -t1:ef00 $D
+sgdisk -n2:0:+16G -t2:8200 $D
+sgdisk -n3:0:0 -t3:8300 $D
+partprobe $D
+mkfs.fat -F32 -n BOOT ${D}p1
+mkswap -L SWAP ${D}p2
+mkfs.btrfs -f -L ROOT ${D}p3
+mount ${D}p3 /mnt
+btrfs subvolume create /mnt/@
+btrfs subvolume create /mnt/@home
+umount /mnt
+O=noatime,compress=zstd:1
+mount -o $O,subvol=@ ${D}p3 /mnt
+mkdir /mnt/boot /mnt/home
+mount -o $O,subvol=@home ${D}p3 /mnt/home
+mount ${D}p1 /mnt/boot
+swapon ${D}p2
+lsblk $D
+
+
+# 3. BASE SYSTEM
+
+sed -i '/^#\[multilib\]/,/^#Include/ s/^#//' /etc/pacman.conf
+pacman -Sy --noconfirm archlinux-keyring
+pacstrap -K -P /mnt base linux linux-firmware amd-ucode btrfs-progs grub efibootmgr nano networkmanager sudo plymouth pciutils mesa lib32-mesa vulkan-radeon lib32-vulkan-radeon radeontop
+genfstab -U /mnt >> /mnt/etc/fstab
+cat /mnt/etc/fstab
+arch-chroot /mnt
+
+
+# 4. SETTINGS (inside arch-chroot; change the two names)
+
+U=ishmael
+H=archman
+ln -sf /usr/share/zoneinfo/Europe/Lisbon /etc/localtime
+hwclock --systohc
+sed -i 's/^#\(en_US.UTF-8\|pt_PT.UTF-8\) /\1 /' /etc/locale.gen
+locale-gen
+echo LANG=en_US.UTF-8 > /etc/locale.conf
+echo LC_TIME=pt_PT.UTF-8 >> /etc/locale.conf
+echo KEYMAP=pt-latin1 > /etc/vconsole.conf
+echo $H > /etc/hostname
+echo "127.0.0.1 localhost" > /etc/hosts
+echo "::1 localhost" >> /etc/hosts
+echo "127.0.1.1 $H" >> /etc/hosts
+useradd -m -G wheel -s /bin/bash $U
+passwd
+passwd $U
+echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel
+chmod 440 /etc/sudoers.d/10-wheel
+visudo -c
+systemctl enable NetworkManager
+
+
+# 5. BOOT (still inside arch-chroot)
+
+sed -i '/^HOOKS=/ s/systemd/systemd plymouth/' /etc/mkinitcpio.conf
+grep ^HOOKS /etc/mkinitcpio.conf
+mkinitcpio -P
+S=$(blkid -s UUID -o value /dev/nvme0n1p2)
+echo $S
+sed -i "s/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT=\"loglevel=3 quiet splash vt.global_cursor_default=0 resume=UUID=$S\"/" /etc/default/grub
+sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=0/' /etc/default/grub
+sed -i 's/^GRUB_TIMEOUT_STYLE=.*/GRUB_TIMEOUT_STYLE=hidden/' /etc/default/grub
+grep ^GRUB /etc/default/grub
+grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=GRUB
+grub-install --target=x86_64-efi --efi-directory=/boot --removable
+grub-mkconfig -o /boot/grub/grub.cfg
+
+
+# 6. DESKTOP, THEN RESTART (still inside arch-chroot; unplug the USB as it restarts)
+
+pacman -Syu --needed --noconfirm base-devel plasma-desktop sddm sddm-kcm kscreen plasma-pa plasma-nm plasma-systemmonitor bluedevil kdeconnect kdenetwork-filesharing kwalletmanager konsole dolphin ark featherpad kio-admin spectacle kde-gtk-config kdegraphics-thumbnailers ffmpegthumbs pipewire-jack
+pacman -S --needed --noconfirm fastfetch mpv krdc krdp git code ttf-liberation noto-fonts-cjk ntfs-3g exfatprogs dosfstools matugen steam
+mkdir -p /etc/X11/xorg.conf.d
+cat > /etc/X11/xorg.conf.d/00-keyboard.conf <<EOF
+Section "InputClass"
+    Identifier "system-keyboard"
+    MatchIsKeyboard "on"
+    Option "XkbLayout" "pt"
+EndSection
+EOF
+systemctl enable sddm bluetooth
+exit
+swapoff -a
+umount -R /mnt
+reboot
+
+
+# IF IT DOESN'T START: boot the ISO again, do step 1, then this, and look or redo from step 5
+
+mount -o subvol=@ /dev/nvme0n1p3 /mnt
+mount -o subvol=@home /dev/nvme0n1p3 /mnt/home
+mount /dev/nvme0n1p1 /mnt/boot
+arch-chroot /mnt
+journalctl -b -1 -p err
+
+
+# 7. AFTER LOGGING IN: NETWORK, KEYBOARD, AUR APPS (in Konsole, as your user)
+
+nmcli device wifi connect "NETWORK NAME" --ask
+kwriteconfig6 --file kxkbrc --group Layout --key LayoutList pt
+kwriteconfig6 --file kxkbrc --group Layout --key Use true
+git clone https://aur.archlinux.org/paru.git ~/paru
+cd ~/paru
+makepkg -si
+cd
+paru -S --needed --skipreview zen-browser-bin
+paru -S --needed --skipreview qview
+paru -S --needed --skipreview skwd-paper-bin skwd-deck-bin skwd-wall-v2-bin skwd-paper-plasma
+
+
+# 8. SOUND ON ALL SPEAKERS, FILE SHARING, QUIET CONSOLE
+
+sudo mkdir -p /etc/pipewire/client.conf.d /etc/pipewire/pipewire-pulse.conf.d
+sudo tee /etc/pipewire/client.conf.d/20-upmix.conf /etc/pipewire/pipewire-pulse.conf.d/20-upmix.conf <<EOF
+stream.properties = {
+    channelmix.upmix        = true
+    channelmix.upmix-method = psd
+    channelmix.lfe-cutoff   = 150
+    channelmix.fc-cutoff    = 12000
+    channelmix.rear-delay   = 12.0
+}
+EOF
+sudo groupadd -r sambashare
+sudo usermod -aG sambashare $USER
+sudo mkdir -p /var/lib/samba/usershares
+sudo chown root:sambashare /var/lib/samba/usershares
+sudo chmod 1770 /var/lib/samba/usershares
+sudo tee /etc/samba/smb.conf <<EOF
+[global]
+   workgroup = WORKGROUP
+   server string = Samba Server %v
+   netbios name = %h
+   security = user
+   map to guest = Bad User
+   dns proxy = no
+   usershare path = /var/lib/samba/usershares
+   usershare max shares = 100
+   usershare allow guests = yes
+   usershare owner only = yes
+EOF
+sudo systemctl enable --now smb nmb
+echo 'kernel.printk = 3 3 3 3' | sudo tee /etc/sysctl.d/20-quiet-printk.conf
+
+
+# 9. THE ARCHMAN LOOK (needs this repo; run the layout part once only)
+
+git clone --depth 1 https://github.com/macaricol/arch.git ~/arch
+cd ~/arch
+sudo mkdir -p /usr/share/plymouth/themes/archman /usr/share/sddm/themes/archman /usr/share/wallpapers/archman /etc/sddm.conf.d
+sudo cp assets/plymouth/* /usr/share/plymouth/themes/archman/
+sudo plymouth-set-default-theme -R archman
+sudo cp assets/sddm/archman/* /usr/share/sddm/themes/archman/
+sudo kwriteconfig6 --file /etc/sddm.conf.d/kde_settings.conf --group Theme --key Current archman
+sudo cp assets/wallpapers/* /usr/share/wallpapers/archman/
+mkdir -p ~/Pictures/Wallpapers ~/.local/share/icons/hicolor/scalable/apps ~/.config/skwd-wall-v2
+cp assets/wallpapers/* ~/Pictures/Wallpapers/
+plasma-apply-lookandfeel -a org.kde.breezedark.desktop
+plasma-apply-wallpaperimage /usr/share/wallpapers/archman/synthwave-city-sunset.jpg
+kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image file:///usr/share/wallpapers/archman/synthwave-city-sunset.jpg
+
+git clone --depth 1 https://bitbucket.org/dirn-typo/yet-another-monochrome-icon-set.git ~/.local/share/icons/YAMIS
+cp -r assets/icons/YAMIS-Grey ~/.local/share/icons/
+kwriteconfig6 --file kdeglobals --group Icons --key Theme YAMIS-Grey
+sed 's|#1793d1|#ffffff|; s|viewBox="0 0 256 256"|viewBox="-5.33 -5.33 266.67 266.67"|' /usr/share/pixmaps/archlinux-logo.svg > ~/.local/share/icons/hicolor/scalable/apps/archlinux-logo-white.svg
+
+git clone --depth 1 https://github.com/macaricol/kde_modernclock.git ~/w/clock
+git clone --depth 1 https://github.com/exequtic/apdatifier ~/w/apdatifier
+git clone --depth 1 https://github.com/luisbocanegra/plasma-panel-colorizer ~/w/colorizer
+git clone --depth 1 https://github.com/yassine20011/kvitals ~/w/kvitals
+for d in ~/w/*; do if [ -d $d/package ]; then kpackagetool6 -t Plasma/Applet -i $d/package; else kpackagetool6 -t Plasma/Applet -i $d; fi; done
+
+{
+echo "var translucent = $(cat ~/.local/share/plasma/plasmoids/luisbocanegra.panel.colorizer/contents/ui/presets/Translucent/settings.json);"
+echo 'var launchers = ["preferred://browser", "preferred://filemanager", "applications:code-oss.desktop", "applications:steam.desktop", "applications:org.kde.krdc.desktop", "applications:org.kde.plasma-systemmonitor.desktop", "applications:systemsettings.desktop"];'
+echo "var vitals = $(cat assets/plasma/kvitals.json);"
+cat assets/plasma/layout.js
+} > ~/layout.js
+busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s "$(cat ~/layout.js)"
+
+cp assets/skwd-wall/config.json ~/.config/skwd-wall-v2/
+systemctl --user enable --now skwd-walld.service
+busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s 'desktops().forEach(function (d) { d.wallpaperPlugin = "org.skwd.wall.plasma"; });'
+skwd-helm apply ~/Pictures/Wallpapers/synthwave-city-sunset.jpg
+kwriteconfig6 --file kglobalshortcutsrc --group services --group skwd-wall-v2.desktop --key _launch Alt+W
+kwriteconfig6 --file kwinrc --group ElectricBorders --key BottomLeft ShowDesktop
+kwriteconfig6 --file kwinrc --group Plugins --key minimizeallEnabled true
+kwriteconfig6 --file kwinrc --group Script-minimizeall --key BorderActivate 3
+sudo reboot
