@@ -110,8 +110,26 @@ mirror is `ISO_MIRROR` in `config.sh`.
 
 ## How it fits together
 
-    bootstrap.sh             fetched by the USB at boot: the repo tarball to /tmp (any branch, / in its name too), then setup.sh install
-    setup.sh <phase>         single entry point; loads config + lib, runs one phase
+To read the code, start at `main.sh`: it lists the phases an install goes
+through. Each phase is a file in `phases/` whose first function lists its
+steps in order, each step a function further down that does it, or lists
+smaller ones. `tools/build-autoinstall-iso.sh` and `tools/archauto.sh` (the
+USB, built and started) read the same way, from `main`.
+
+    main.sh install          → install_archman, in phases/install.sh
+      ask_questions            → ask_account, select_drive, review_answers
+      install_new_system       → partition_and_mount, install_base, configure_new_system
+        main.sh chroot           → set_up_new_system, in phases/chroot.sh
+          main.sh desktop          → set_up_desktop, in phases/desktop.sh
+      choose_look, apply_look
+        main.sh look             → switch_on_look, in phases/look.sh
+      close_new_system, say_goodbye, restart_now
+    main.sh plasma-tweaks    → tweak_first_session, in phases/plasma-tweaks.sh (at the first login)
+
+The files:
+
+    bootstrap.sh             fetched by the USB at boot: the repo tarball to /tmp (any branch, / in its name too), then main.sh install
+    main.sh <phase>          start reading here: the phases, in order; loads config + lib, runs one of them
     config.sh                every tunable value: locale, disk, package lists, theme
     assets/logo/             the logo drawn above every step (tools/make-logo.py): logo.txt,
                              logo-hd.txt at double resolution for the console, their .colors,
@@ -310,13 +328,16 @@ Things that look odd but are deliberate:
   on a US layout.
 - **The Wi-Fi screen runs from the USB, not from GitHub**: without a
   network the installer can't be downloaded, so the USB carries a copy of
-  what the screen needs (`setup.sh`, `config.sh`, `lib/`,
+  what the screen needs (`main.sh`, `config.sh`, `lib/`,
   `phases/wifi.sh`, the logo and fonts). The networks come from
   iwd over D-Bus (`busctl`, read with python3), which gives each one's
   name, kind and signal as data rather than `iwctl`'s coloured table;
   connecting goes through `iwctl`, with the password passed in a variable,
   not on `run`'s logged command line. The install phase turns every
   network iwd remembers (`/var/lib/iwd`) into a root-only NetworkManager connection on the new system.
+  "Online" means GitHub answers an HTTPS request, as the installer comes
+  from there: it's on IPv4 only, and IPv6 often comes up seconds sooner, so
+  a check of a site on both passed and the download then failed.
 - **The look is chosen at the very end**, after everything is installed,
   so the install itself stays unattended, and its time doesn't count the
   wait for an answer. Both looks' files are installed either way (they stay
@@ -331,7 +352,10 @@ Things that look odd but are deliberate:
   keyboard layout and the boot splash are the same with both.
 - **The ARCHMAN look's wallpaper is drawn by skwd-wall** (Alt+W picks
   another), whose colours, from the wallpaper by matugen, can become
-  Plasma's colour scheme. The icons are YAMIS-Grey: YAMIS, folders greyed.
+  Plasma's colour scheme (`SkwdManaged`). That's switched on once by hand,
+  in its settings (App themes, KDE Plasma: On): it has no command for it,
+  and refuses a state file it didn't write itself. The log says whether
+  it's on. The icons are YAMIS-Grey: YAMIS, folders greyed.
 - **plasma-tweaks is autostarted, not run from desktop.sh**, because Plasma writes
   several of the config files it edits during its own startup. The panels
   and widgets are set by a script (`assets/plasma/layout.js`) run through
@@ -448,6 +472,26 @@ Things that look odd but are deliberate:
   its own boot entry, a copy goes to the drive's fallback path
   (`EFI/BOOT/BOOTX64.EFI`, `--removable`), for firmware that ignores a new
   drive's entries.
+- **The USB is the official ISO, patched**, not a build of our own
+  (`tools/build-autoinstall-iso.sh`). Its live system gets
+  `archauto.service`, which takes the first console before the root login
+  does, so no login line shows; it runs only with `archauto` on the kernel's
+  command line. The UEFI boot menu gets a single entry with that option and
+  a quiet boot; the BIOS one is left as it is, as the installer needs UEFI.
+  The live system changes size, so xorriso puts it in the new ISO; the EFI
+  boot image keeps its size and is written over the old one in place, at
+  the position asked of the new ISO, as xorriso can move it.
+- **The AUR packages are built with the USB**, so installs don't compile
+  them: those built from source, and the `-bin` ones in `AUR_PREBUILT_BIN`.
+  As a regular user, since makepkg refuses root: you, in a clean chroot
+  (devtools' `makechrootpkg`), or with `--build-user` that user, with plain
+  makepkg, on a system that's already clean, as `makechrootpkg` doesn't work
+  inside Docker. They're built by recipe, as one can make several packages
+  (skwd-wall's all come from `skwd-suite-bin`), and a recipe that needs one
+  built before it gets it installed first (`skwd-paper-plasma` needs
+  `skwd-paper`). `-bin` recipes skip the dependency check: they compile
+  nothing, and some of the suite's packages need AUR ones. One that fails is
+  left out, and installs build it themselves.
 - The live USB is filtered out of the drive menu, and `udevadm settle`
   runs after partitioning so the new device nodes exist before they're used.
 

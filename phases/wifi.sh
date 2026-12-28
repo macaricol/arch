@@ -1,111 +1,141 @@
 #!/usr/bin/env bash
-# Phase — Wi-Fi, on the live ISO, as root: the networks in range as a list,
-# strongest first; pick one, type its password, connected. Run by the USB's
-# start-up (tools/archauto.sh) when there's no wired
-# connection, before the installer can be downloaded: so from the copy of
-# this installer the USB carries. Returns once the internet is reachable.
+# The Wi-Fi phase, on the USB, as root: pick a network, type its password,
+# connected. tools/archauto.sh starts it when there's no cable, from the
+# copy of this installer the USB carries, as nothing can be downloaded yet.
 #
-# Every call to iwd has a time limit (busctl --timeout, timeout for iwctl):
-# should iwd stop answering, the screen moves on, to an empty list that
-# offers to look again, rather than waiting forever.
+# The USB's Wi-Fi is iwd: asked over D-Bus (busctl) for the networks, and
+# through iwctl to connect. Every call has a time limit, so should iwd stop
+# answering, the screen moves on instead of waiting forever.
 #
-# The live ISO's Wi-Fi is iwd. The list comes from it over D-Bus (busctl,
-# read with python3, both on the ISO), which gives each network's name,
-# kind and signal as data rather than iwctl's coloured table; connecting
-# goes through iwctl. iwd remembers the network, and the install phase
-# hands it on to the new system's NetworkManager (carry_wifi_networks).
+# Functions only: archauto.sh sources this file too, for online and
+# wait_online.
 
-phase_wifi() {
+# connect_to_wifi — returns once the internet is reachable.
+connect_to_wifi() {
   setup_console
-  # The keyboard first, so the Wi-Fi password is typed with it; no location
-  # yet, so English (US) leads. The installer keeps this choice.
-  choose_keyboard
-  save_keyboard_choice
-  rfkill unblock wifi 2>/dev/null || true
+  choose_keyboard          # first, as the Wi-Fi password is typed with it
+  save_keyboard_choice     # (the installer keeps it)
+  find_wifi_adapter
 
-  local station device
-  read -r station device < <(wifi_station) || true
-  [[ -n ${station:-} ]] || die "No Wi-Fi adapter found. Plug in a network cable, then restart."
-
-  local -a names kinds bars items
-  local scan_again='── scan again ──' i pick name password
-  while :; do
-    # (In a USB built --wifi-test, the cable is online all along: the
-    # screen stays until a network is connected.)
-    (( ${WIFI_TEST:-0} )) || { online && return 0; }
-    header "Looking for Wi-Fi networks"
-    with_spinner wifi_scan "$station"
-    if (( ${#names[@]} == 0 )); then
-      buttons "No Wi-Fi networks found" 0 \
-        "Look again" "Move closer to your router, or check it's switched on, then look again."
-      continue
-    fi
-    items=()
-    for i in "${!names[@]}"; do items+=("$(wifi_item "${names[i]}" "${bars[i]}" "${kinds[i]}")"); done
-    menu "Choose your Wi-Fi network" "${items[@]}" "$scan_again"
-    [[ $MENU_CHOICE != "$scan_again" ]] || continue
-    pick=-1
-    for i in "${!items[@]}"; do
-      if [[ ${items[i]} == "$MENU_CHOICE" ]]; then pick=$i; fi
-    done
-    (( pick >= 0 )) || continue
-    name=${names[pick]}
-
-    if [[ ${kinds[pick]} != psk && ${kinds[pick]} != open ]]; then
-      buttons "$name can't be used here" 0 \
-        "Other network" "It needs a company login (802.1X), which this installer doesn't support."
-      continue
-    fi
-
-    # The network picked: its password (when it has one), connecting, and
-    # on failure, what went wrong and the choice of trying again (straight
-    # back to the password) or another network (back to the list).
-    while :; do
-      password=''
-      if [[ ${kinds[pick]} == psk ]]; then
-        header "Connect to $name"
-        wifi_password password || break   # Esc: back to the list
-      fi
-      header "Connecting to $name"
-      SPIN_CENTRED=1
-      WIFI_PASSWORD=$password
-      # On failure the screens below say what went wrong plainly; iwctl's
-      # own words are in the log (run).
-      if ! run wifi_connect "$device" "$name"; then
-        local why="The network didn't answer. Try connecting again."
-        [[ -z $password ]] || why="The password may be wrong. Type it again."
-        buttons "Couldn't connect to $name" 0 \
-          "Try again" "$why" \
-          "Other network" "Go back to the list of Wi-Fi networks."
-      elif ! run wait_online; then
-        buttons "$name doesn't reach the internet" 1 \
-          "Try again" "It connected, but the internet didn't answer. Try connecting again." \
-          "Other network" "Go back to the list of Wi-Fi networks."
-      else
-        # Left on screen until the installer's first one replaces it.
-        clear_spinner
-        info "Connected. Getting the installer ready..."
-        return 0
-      fi
-      (( PICKED == 0 )) || break
-    done
+  local -a names=() kinds=() bars=()       # the networks found (wifi_scan)
+  local network='' network_kind=''         # the one picked (choose_network)
+  local connected=0
+  until (( connected )); do
+    if cable_connected; then return 0; fi
+    look_for_networks
+    choose_network
+    [[ -z $network ]] || join_network
   done
 }
 
-# online — whether GitHub answers, where the installer comes from: an HTTPS
-# request, not a ping. github.com is on IPv4 only, and IPv6 comes up first
-# (seconds before DHCP's IPv4 address, on a router that hands out both): a
-# check of a site on both (archlinux.org) passed then, and the download
-# from GitHub failed. Each try capped at 3 s, the name lookup included
-# (on a network with no way out it can hang for many seconds). Also the
-# USB's start-up's (tools/archauto.sh), as is wait_online.
-online() { curl -sfI --max-time 3 -o /dev/null https://github.com; }
+# Sets WIFI_STATION (iwd's name for the adapter) and WIFI_DEVICE (wlan0...).
+find_wifi_adapter() {
+  rfkill unblock wifi 2>/dev/null || true
+  read -r WIFI_STATION WIFI_DEVICE < <(wifi_station) || true
+  [[ -n ${WIFI_STATION:-} ]] || die "No Wi-Fi adapter found. Plug in a network cable, then restart."
+}
 
-# wifi_password VAR — the network's password, into VAR: lib/prompt.sh's
-# field, what's typed shown while Tab is held. Wi-Fi passwords are 8 to 63
-# characters: anything else is refused at once, rather than after a failed
-# connection, and the field comes back with it to fix. Esc returns 1 (back
-# to the list).
+# Online already, by a cable plugged in meanwhile. (On a USB built
+# --wifi-test a cable is there all along, and doesn't count.)
+cable_connected() { (( ! ${WIFI_TEST:-0} )) && online; }
+
+look_for_networks() {
+  header "Looking for Wi-Fi networks"
+  with_spinner wifi_scan "$WIFI_STATION"
+}
+
+# ── Choosing a network ──
+
+# choose_network — into network and network_kind; network stays empty when
+# none was picked, to look again.
+choose_network() {
+  network=''
+  if (( ${#names[@]} == 0 )); then
+    buttons "No Wi-Fi networks found" 0 \
+      "Look again" "Move closer to your router, or check it's switched on, then look again."
+    return 0
+  fi
+
+  local scan_again='── scan again ──' i
+  local -a items=()
+  for i in "${!names[@]}"; do items+=("$(wifi_item "${names[i]}" "${bars[i]}" "${kinds[i]}")"); done
+  menu "Choose your Wi-Fi network" "${items[@]}" "$scan_again"
+  for i in "${!items[@]}"; do
+    if [[ ${items[i]} == "$MENU_CHOICE" ]]; then network=${names[i]} network_kind=${kinds[i]}; fi
+  done
+  [[ -n $network ]] || return 0   # scan again
+
+  if [[ $network_kind != psk && $network_kind != open ]]; then
+    buttons "$network can't be used here" 0 \
+      "Other network" "It needs a company login (802.1X), which this installer doesn't support."
+    network=''
+  fi
+}
+
+# wifi_item NAME BARS KIND — a line of the list: the name, the signal as
+# four dots (the console fonts have no signal bars), the security.
+wifi_item() {
+  local LC_ALL=C.UTF-8 name=$1 meter security   # ${#} counts characters, not bytes
+  (( ${#name} <= 44 )) || name="${name:0:41}..."   # (no … in the console fonts)
+  printf -v meter '%*s' "$2" ''; meter=${meter// /•}
+  while (( ${#meter} < 4 )); do meter+='·'; done
+  case $3 in psk) security=secured ;; open) security=open ;; *) security=enterprise ;; esac
+  printf '%s%*s  %s  %s' "$name" $(( 44 - ${#name} )) '' "$meter" "$security"   # (printf pads by bytes)
+}
+
+# ── Connecting ──
+
+# join_network — asks for the password and connects, as many times as it
+# takes; sets connected. Returns without it to pick another network.
+join_network() {
+  while :; do
+    ask_network_password || return 0   # Esc: back to the list
+    header "Connecting to $network"
+    SPIN_CENTRED=1
+    if ! run wifi_connect "$WIFI_DEVICE" "$network"; then
+      say_connecting_failed
+    elif ! run wait_online; then
+      say_no_internet
+    else
+      say_connected
+      connected=1
+      return 0
+    fi
+    (( PICKED == 0 )) || return 0      # Other network
+  done
+}
+
+# Into WIFI_PASSWORD; empty for an open network. Returns 1 on Esc.
+ask_network_password() {
+  WIFI_PASSWORD=''
+  [[ $network_kind == psk ]] || return 0
+  header "Connect to $network"
+  wifi_password WIFI_PASSWORD
+}
+
+say_connecting_failed() {
+  local why="The network didn't answer. Try connecting again."
+  [[ -z $WIFI_PASSWORD ]] || why="The password may be wrong. Type it again."
+  buttons "Couldn't connect to $network" 0 \
+    "Try again" "$why" \
+    "Other network" "Go back to the list of Wi-Fi networks."
+}
+
+say_no_internet() {
+  buttons "$network doesn't reach the internet" 1 \
+    "Try again" "It connected, but the internet didn't answer. Try connecting again." \
+    "Other network" "Go back to the list of Wi-Fi networks."
+}
+
+# Stays on screen until the installer's first one replaces it.
+say_connected() {
+  clear_spinner
+  info "Connected. Getting the installer ready..."
+}
+
+# wifi_password VAR — the password field, into VAR, what's typed shown while
+# Tab is held. Wi-Fi passwords are 8 to 63 characters: another length is
+# refused at once, to be fixed. Returns 1 on Esc.
 wifi_password() {
   local LC_ALL=C.UTF-8 __var=$1 __pw=''   # ${#} in characters
   while :; do
@@ -116,8 +146,10 @@ wifi_password() {
   printf -v "$__var" '%s' "$__pw"
 }
 
-# wifi_station — prints the iwd station's D-Bus path and its device name
-# (wlan0...), the first Wi-Fi adapter's; nothing without one.
+# ── Asking iwd ──
+
+# wifi_station — prints the first Wi-Fi adapter's D-Bus path and device name
+# (wlan0...); nothing without one.
 wifi_station() {
   busctl --timeout=5 --json=short call net.connman.iwd / org.freedesktop.DBus.ObjectManager GetManagedObjects 2>/dev/null \
     | python3 -c '
@@ -128,12 +160,10 @@ for path, ifaces in json.load(sys.stdin)["data"][0].items():
         break'
 }
 
-# wifi_scan STATION — scans (a few seconds), then fills names, kinds (psk,
-# open, 8021x...) and bars (signal, 1 to 4), strongest first.
+# wifi_scan STATION — scans, then fills names, kinds (psk, open, 8021x...)
+# and bars (signal, 1 to 4), strongest first. Some 15 s at most.
 wifi_scan() {
-  local name kind bar i
-  # At most some 15 s in all, even with iwd not answering: the scan asked
-  # for (3 s), its end waited for by the clock (6 s), the list (2 x 3 s).
+  local name kind bar
   busctl --timeout=3 call net.connman.iwd "$1" net.connman.iwd.Station Scan &>/dev/null || true
   local until=$(( SECONDS + 6 ))
   while (( SECONDS < until )); do
@@ -143,7 +173,13 @@ wifi_scan() {
   names=() kinds=() bars=()
   while IFS=$'\t' read -r bar kind name; do
     names+=("$name") kinds+=("$kind") bars+=("$bar")
-  done < <(python3 - "$1" <<'PY'
+  done < <(wifi_networks "$1")
+}
+
+# wifi_networks STATION — prints a line for each network of the last scan:
+# its bars, kind and name, tabs between.
+wifi_networks() {
+  python3 - "$1" <<'PY'
 import json, subprocess, sys
 def busctl(*args):
     out = subprocess.run(["busctl", "--timeout=3", "--json=short", "call", "net.connman.iwd", *args],
@@ -163,32 +199,23 @@ for path, signal in ordered:              # strongest first; signal in 100 * dBm
     name = net["Name"]["data"].replace("\t", " ").replace("\n", " ")
     print(f'{bars}\t{net["Type"]["data"]}\t{name}')
 PY
-)
 }
 
-# wifi_item NAME BARS KIND — a line of the list: the name, then the signal
-# as four dots (the console fonts have no signal bars), then its security.
-wifi_item() {
-  local LC_ALL=C.UTF-8 name=$1 meter security   # ${#} counts characters, not bytes
-  (( ${#name} <= 44 )) || name="${name:0:41}..."   # (no … in the console fonts)
-  printf -v meter '%*s' "$2" ''; meter=${meter// /•}
-  while (( ${#meter} < 4 )); do meter+='·'; done
-  case $3 in psk) security=secured ;; open) security=open ;; *) security=enterprise ;; esac
-  printf '%s%*s  %s  %s' "$name" $(( 44 - ${#name} )) '' "$meter" "$security"   # (printf pads by bytes)
-}
-
-# wifi_connect DEVICE NAME — connects, with the password in WIFI_PASSWORD
-# (empty for an open network): through a variable, not an argument, as
-# run() writes its command line into the log. iwctl waits for the
-# association, and fails on a wrong password.
+# wifi_connect DEVICE NAME — with the password in WIFI_PASSWORD: a variable,
+# as run writes its command line into the log. Fails on a wrong password.
 wifi_connect() {
   local -a args=()
   [[ -z $WIFI_PASSWORD ]] || args=(--passphrase "$WIFI_PASSWORD")
   timeout 45 iwctl "${args[@]}" station "$1" connect "$2" < /dev/null
 }
 
-# wait_online [SECONDS] — up to SECONDS (20), by the clock, for an address
-# and the internet.
+# ── Online? ── (archauto.sh's too)
+
+# Whether GitHub answers, where the installer comes from. Another site could
+# answer sooner, over IPv6, which GitHub doesn't have.
+online() { curl -sfI --max-time 3 -o /dev/null https://github.com; }
+
+# wait_online [SECONDS] — waits up to SECONDS (20) for it.
 wait_online() {
   local until=$(( SECONDS + ${1:-20} ))
   until online; do

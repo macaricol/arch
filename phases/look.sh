@@ -1,34 +1,34 @@
 #!/usr/bin/env bash
-# Phase — the desktop's look, as chosen at the end of the install
-# (phases/install/ending.sh's choose_look), as root on the new system, from the
-# installer through arch-chroot. LOOK is archman or plain.
-#
-# Everything for both looks is installed by then; this only picks one. The
-# system-wide part happens here: the login screen and the default
-# wallpaper. The rest belongs to the user's first Plasma session, so the
-# choice is left in $SETUP_DIR/look for plasma-tweaks to read.
+# The look phase: the look chosen at the end of the install (LOOK, archman
+# or plain) switched on, as root inside the new system. Both looks' files
+# are there by now. Here, the login screen and the default wallpaper; the
+# rest waits for the first login (phases/plasma-tweaks.sh).
 
-phase_look() {
+SDDM_CONF=/etc/sddm.conf.d/kde_settings.conf
+
+switch_on_look() {
+  mkdir -p "${SDDM_CONF%/*}"
   case ${LOOK:-} in
-    archman|plain) ;;
+    archman)
+      use_login_screen "$SDDM_THEME"
+      use_archman_wallpaper ;;
+    plain)
+      use_login_screen breeze ;;   # KDE's own; SDDM's default isn't it
     *) die "LOOK must be archman or plain" ;;
   esac
+  remember_look
+}
 
-  local conf=/etc/sddm.conf.d/kde_settings.conf
-  mkdir -p /etc/sddm.conf.d
-  if [[ $LOOK == archman ]]; then
-    # The ARCHMAN login screen (assets/sddm/archman),
-    # and the wallpaper as the system-wide default, so the first Plasma
-    # session starts with it.
-    kwriteconfig6 --file "$conf" --group Theme --key Current "$SDDM_THEME"
-    local xml=/usr/share/plasma/wallpapers/org.kde.image/contents/config/main.xml
-    sed -i "/<entry name=\"Image\" type=\"String\">/,/<\/entry>/ s|<default>.*</default>|<default>file://$WALLPAPER</default>|" "$xml"
-  else
-    # KDE's own login screen (from plasma-desktop); SDDM's built-in default
-    # isn't it.
-    kwriteconfig6 --file "$conf" --group Theme --key Current breeze
-  fi
+use_login_screen() { kwriteconfig6 --file "$SDDM_CONF" --group Theme --key Current "$1"; }
 
+# As the system-wide default, so the first session starts with it.
+use_archman_wallpaper() {
+  local xml=/usr/share/plasma/wallpapers/org.kde.image/contents/config/main.xml
+  sed -i "/<entry name=\"Image\" type=\"String\">/,/<\/entry>/ s|<default>.*</default>|<default>file://$WALLPAPER</default>|" "$xml"
+}
+
+# For the plasma-tweaks phase, which runs as the user.
+remember_look() {
   echo "$LOOK" > "$SETUP_DIR/look"
   chown --reference="$SETUP_DIR" "$SETUP_DIR/look"
 }

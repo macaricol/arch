@@ -1,31 +1,39 @@
 #!/usr/bin/env bash
-# Phase 4 — first Plasma session, as the user. Desktop look & layout, then
-# self-cleanup. Autostarted by the desktop phase; runs once. The look's tweaks
-# only with the ARCHMAN look (phases/look.sh leaves the choice in
-# $SETUP_DIR/look; without it, ARCHMAN).
+# The plasma-tweaks phase: at the first login, as the user, started by
+# itself (desktop.sh's schedule_plasma_tweaks), once. The settings that need
+# a running Plasma; then the installer deletes itself.
 
-phase_plasma_tweaks() {
-  # Cleanup runs even if a tweak fails: better one missed setting (it's in
-  # the log) than the autostart entry firing again on every login.
-  trap cleanup EXIT
+tweak_first_session() {
+  trap cleanup EXIT   # even if something fails, or it'd run at every login
   wait_for_plasma
-  local look tweak
-  look=$(cat "$SETUP_DIR/look" 2>/dev/null) || look=archman
-  local -a tweaks=(configure_kwin configure_dolphin set_brightness)
-  [[ $look == archman ]] && tweaks+=(apply_dark_theme set_lock_screen_wallpaper install_plasmoids
-                                     configure_desktop_layout set_up_wallpaper_picker install_icon_theme)
-  for tweak in "${tweaks[@]}"; do
-    tweak "$tweak"
-  done
+  apply_tweaks configure_kwin configure_dolphin set_brightness
+  if [[ $(chosen_look) == archman ]]; then
+    apply_tweaks apply_dark_theme set_lock_screen_wallpaper install_plasmoids \
+      configure_desktop_layout set_up_wallpaper_picker install_icon_theme
+  fi
   systemctl --user restart plasma-plasmashell.service
 }
 
-# wait_for_plasma — until Plasma is ready for its files to be changed: its
-# shell on the session bus (org.kde.plasmashell), and the desktop layout it
-# writes on a first start (the appletsrc file the tweaks edit) there and
-# left alone for 3 s. Plasma saves its settings a moment after changing
-# them, and a tweak made before that would be written over. Up to a minute;
-# then on anyway.
+# As phases/look.sh left it.
+chosen_look() { cat "$SETUP_DIR/look" 2>/dev/null || echo archman; }
+
+# apply_tweaks FUNCTION... — each on its own: when one fails, the rest still
+# run. (In a subshell with set -e of its own: after an `if` or `||`, bash
+# ignores it, and a failed command would go unnoticed.)
+apply_tweaks() {
+  local tweak status
+  for tweak; do
+    set +e
+    ( set -e; "$tweak" )
+    status=$?
+    set -e
+    (( status == 0 )) || warn "Skipped $tweak, it failed (status $status)"
+  done
+}
+
+# Plasma saves its settings a moment after it starts, over any changed
+# before. So this waits for its shell to be there, and for its layout file
+# to be left alone for 3 s. Up to a minute; then on anyway.
 wait_for_plasma() {
   local file=$HOME/.config/plasma-org.kde.plasma.desktop-appletsrc until=$(( SECONDS + 60 )) mtime last='' still=0
   while (( SECONDS < until )); do
@@ -43,23 +51,11 @@ wait_for_plasma() {
   note "Plasma not settled after a minute, tweaking anyway"
 }
 
-# tweak FUNCTION — runs one of the tweaks below; if it fails, the rest still
-# run. In a subshell with set -e of its own: inside an `if` or `||`, bash
-# ignores set -e, and a failed command would go unnoticed.
-tweak() {
-  local status
-  set +e
-  ( set -e; "$1" )
-  status=$?
-  set -e
-  (( status == 0 )) || warn "Skipped $1, it failed (status $status)"
-}
+# ── The tweaks, with either look ──
 
-# set_brightness — every screen Plasma can dim to BRIGHTNESS percent: its
-# power management's displays (org.kde.ScreenBrightness), a laptop's panel
-# or a monitor through DDC/CI, which it finds a few seconds into the
-# session; up to 15 s for them (a VM has none). Without the brightness
-# popup (flag 1).
+# Every screen Plasma can dim (a laptop's, or a monitor through DDC/CI), to
+# BRIGHTNESS percent. It finds them a few seconds into the session: up to
+# 15 s for them (a VM has none).
 set_brightness() {
   local service=org.kde.ScreenBrightness iface=org.kde.ScreenBrightness.Display display max
   local -a displays=()
@@ -71,15 +67,13 @@ set_brightness() {
   (( ${#displays[@]} )) || { note "No screen whose brightness can be set"; return 0; }
   for display in "${displays[@]}"; do
     max=$(busctl --user get-property "$service" "$display" "$iface" MaxBrightness | awk '{ print $2 }')
-    busctl --user call "$service" "$display" "$iface" SetBrightness iu $(( max * BRIGHTNESS / 100 )) 1
+    busctl --user call "$service" "$display" "$iface" SetBrightness iu $(( max * BRIGHTNESS / 100 )) 1   # (1: no popup)
     note "Brightness of $display: $BRIGHTNESS%"
   done
 }
 
-# The screen's bottom corners: bottom left, Show Desktop (the windows out of
-# the way until one is focused); bottom right, KWin's Minimize All script
-# (they're minimized, and stay so; there again, back up), turned on, on its
-# edge number (KWin's ElectricBorder: 3, bottom right).
+# The screen's bottom corners: left shows the desktop, right minimizes every
+# window (KWin's Minimize All script; 3 is its number for that corner).
 configure_kwin() {
   kwriteconfig6 --file kwinrc --group ElectricBorders --key BottomLeft ShowDesktop
   kwriteconfig6 --file kwinrc --group Plugins --key minimizeallEnabled true
@@ -94,6 +88,8 @@ configure_dolphin() {
   kwriteconfig6 --file kdeglobals --group PreviewSettings --key MaximumRemoteSize 10000000000
 }
 
+# ── The tweaks of the ARCHMAN look ──
+
 apply_dark_theme() {
   plasma-apply-colorscheme BreezeDark
   plasma-apply-desktoptheme breeze-dark
@@ -107,34 +103,33 @@ set_lock_screen_wallpaper() {
     --group org.kde.image --group General --key Image "file://$WALLPAPER"
 }
 
-# Installs each repo's widget as a Plasma applet (into
-# ~/.local/share/plasma/plasmoids); upgrades it if it's already there. The
-# copy the USB brought (extras/plasmoids/<repo name>/package) when there is
-# one, so no internet is needed; otherwise downloaded: the repo's package/
-# directory, or the repo itself when its metadata.json is at the top.
+# Each widget from the USB's copy, or downloaded when it isn't there.
 install_plasmoids() {
-  local repo name tmp package
+  local repo package
   for repo in "${PLASMOID_REPOS[@]}"; do
-    name=$(repo_name "$repo")
-    tmp=''
-    package=$SETUP_DIR/extras/plasmoids/$name/package
-    if [[ ! -d $package ]]; then
-      tmp=$(mktemp -d)
-      git_clone "$repo" "$tmp"
-      package=$tmp/package
-      [[ -d $package ]] || package=$tmp
+    package=$SETUP_DIR/extras/plasmoids/$(repo_name "$repo")/package
+    if [[ -d $package ]]; then
+      install_plasmoid "$package"
+    else
+      download_plasmoid "$repo"
     fi
-    run kpackagetool6 --type Plasma/Applet --install "$package" \
-      || run kpackagetool6 --type Plasma/Applet --upgrade "$package"
-    [[ -z $tmp ]] || rm -rf "$tmp"
   done
 }
+install_plasmoid() {
+  run kpackagetool6 --type Plasma/Applet --install "$1" \
+    || run kpackagetool6 --type Plasma/Applet --upgrade "$1"
+}
+# The widget is the repo's package/, or the repo itself.
+download_plasmoid() {
+  local tmp
+  tmp=$(mktemp -d)
+  git_clone "$1" "$tmp"
+  if [[ -d $tmp/package ]]; then install_plasmoid "$tmp/package"; else install_plasmoid "$tmp"; fi
+  rm -rf "$tmp"
+}
 
-# plasma_script JAVASCRIPT — runs it in the Plasma session's shell, through
-# its scripting interface (org.kde.PlasmaShell.evaluateScript, KDE's way to
-# script desktop layouts): it finds the panels and widgets itself, changes
-# them as they're shown, and saves them as its own. Prints what the script
-# print()s; fails if the script throws.
+# plasma_script JAVASCRIPT — runs it inside Plasma, through its scripting
+# interface, and prints what the script print()s; fails if it throws.
 plasma_script() {
   local reply
   reply=$(busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s "$1") || return 1
@@ -142,66 +137,62 @@ plasma_script() {
   printf '%b' "$reply"
 }
 
-# The desktop's layout: the clock on the desktop; at the top, three
-# panels: the main one on the right (the app menu, Apdatifier, the tray,
-# the clock), the pinned apps in the centre, and KVitals on the left; each
-# with Panel Colorizer's Translucent preset. By a script
-# (assets/plasma/layout.js) run through Plasma's scripting interface, not
-# its layout file's numbers (which containment is the panel, which applet
-# the task manager): those are Plasma's to choose. The panel's own settings
-# too, by the interface's documented properties; and, in case a Plasma
-# lacks or renames one, written into plasmashellrc as well, its internal
-# keys under the panel's number (which the script reports), read when
-# plasmashell restarts at the end of this phase.
+# The clock on the desktop, and three panels at the top: KVitals on the
+# left, the pinned apps in the centre, the main one on the right. Set by
+# assets/plasma/layout.js, run inside Plasma.
 configure_desktop_layout() {
-  # For the script below ("null" when missing): Panel Colorizer's
-  # Translucent preset, as the installed widget ships it, and KVitals'
-  # profile (which readings it shows: assets/plasma/kvitals.json). And the
-  # pinned apps, in order: the browser, the file manager, VS Code, Steam
-  # (installed only with a gaming graphics card), Remote Desktop (KRDC),
-  # System Monitor and System Settings, the installed ones.
-  local presets=$HOME/.local/share/plasma/plasmoids/luisbocanegra.panel.colorizer/contents/ui/presets
-  local translucent=null vitals=null out app launchers='"preferred://browser", "preferred://filemanager"'
-  [[ -f $presets/Translucent/settings.json ]] && translucent=$(< "$presets/Translucent/settings.json")
-  for app in code-oss steam org.kde.krdc org.kde.plasma-systemmonitor systemsettings; do
-    [[ -f /usr/share/applications/$app.desktop ]] && launchers+=", \"applications:$app.desktop\""
-  done
-  [[ -f $SETUP_DIR/assets/plasma/kvitals.json ]] && vitals=$(< "$SETUP_DIR/assets/plasma/kvitals.json")
-  # The app menu button's icon: the Arch logo (the filesystem package's, in
-  # Arch blue) in white, not the icon theme's take on it (some draw a round
-  # badge); with a small margin (it fills its 256 square edge to edge):
-  # drawn at 96% of the canvas. In the user's hicolor, which every icon
-  # theme falls back to.
+  draw_app_menu_icon
+  local script panels
+  script=$(layout_script)
+  panels=$(plasma_script "$script") || return 1
+  save_panel_settings "$panels"
+}
+
+# The app menu button's icon: the Arch logo in white, with a small margin.
+draw_app_menu_icon() {
   local logo=$HOME/.local/share/icons/hicolor/scalable/apps/archlinux-logo-white.svg
   mkdir -p "${logo%/*}"
   sed 's|fill="#1793d1"|fill="#ffffff"|; s|viewBox="0 0 256 256"|viewBox="-5.33 -5.33 266.67 266.67"|' \
     /usr/share/pixmaps/archlinux-logo.svg > "$logo"
-  # The layout's script (assets/plasma/layout.js), with those three values
-  # in front of it.
-  local script
-  printf -v script 'var translucent = %s;\nvar launchers = [%s];\nvar vitals = %s;\n%s' \
-    "$translucent" "$launchers" "$vitals" "$(< "$SETUP_DIR/assets/plasma/layout.js")"
-  out=$(plasma_script "$script") || return 1
-  # Its lines: the main, second and centre panels', each "NUMBER settings".
-  local -a panels names=(Main Second Centre)
-  local i
-  mapfile -t panels <<< "$out"
-  for i in 0 1 2; do
-    [[ ${panels[i]:-} =~ ^[0-9]+\  ]] || { note "Plasma's script gave no panels: $out"; return 1; }
-  done
-  for i in 0 1 2; do note "${names[i]} panel: containment ${panels[i]}"; done
-
-  # The same settings by plasmashellrc's keys, for a Plasma whose script
-  # interface lacks one: under each panel's number, its alignment (2 right,
-  # 1 left, 132 centre) and the rest.
-  panel_view "${panels[0]%% *}" 2
-  panel_view "${panels[1]%% *}" 1
-  panel_view "${panels[2]%% *}" 132
 }
 
-# panel_view PANEL ALIGNMENT — plasmashellrc's view settings for panel
-# number PANEL: ALIGNMENT, fit content, dodge windows, opacity translucent,
-# floating, and height 30 (under Defaults, where Plasma keeps it).
+# Prints layout.js with the values it needs in front: Panel Colorizer's
+# Translucent preset and KVitals' readings ("null" when missing), and the
+# pinned apps.
+layout_script() {
+  local preset=$HOME/.local/share/plasma/plasmoids/luisbocanegra.panel.colorizer/contents/ui/presets/Translucent/settings.json
+  local readings=$SETUP_DIR/assets/plasma/kvitals.json translucent=null vitals=null
+  [[ ! -f $preset ]] || translucent=$(< "$preset")
+  [[ ! -f $readings ]] || vitals=$(< "$readings")
+  printf 'var translucent = %s;\nvar launchers = [%s];\nvar vitals = %s;\n%s' \
+    "$translucent" "$(pinned_apps)" "$vitals" "$(< "$SETUP_DIR/assets/plasma/layout.js")"
+}
+
+# The browser, the file manager, then those of these that are installed.
+pinned_apps() {
+  local app
+  printf '"preferred://browser", "preferred://filemanager"'
+  for app in code-oss steam org.kde.krdc org.kde.plasma-systemmonitor systemsettings; do
+    [[ ! -f /usr/share/applications/$app.desktop ]] || printf ', "applications:%s.desktop"' "$app"
+  done
+}
+
+# save_panel_settings PANELS — the panels' settings once more, in Plasma's
+# own file, for a Plasma whose scripting interface lacks one. PANELS is
+# what layout.js printed: a line each, "NUMBER settings".
+save_panel_settings() {
+  local -a panels names=(Main Second Centre) alignments=(2 1 132)   # right, left, centre
+  local i
+  mapfile -t panels <<< "$1"
+  for i in 0 1 2; do
+    [[ ${panels[i]:-} =~ ^[0-9]+\  ]] || { note "Plasma's script gave no panels: $1"; return 1; }
+  done
+  for i in 0 1 2; do note "${names[i]} panel: containment ${panels[i]}"; done
+  for i in 0 1 2; do panel_view "${panels[i]%% *}" "${alignments[i]}"; done
+}
+
+# panel_view PANEL ALIGNMENT — in plasmashellrc, for panel number PANEL:
+# fit content, dodge windows, translucent, floating, height 30.
 panel_view() {
   local view=(--file plasmashellrc --group PlasmaViews --group "Panel $1")
   kwriteconfig6 "${view[@]}" --key alignment "$2"
@@ -213,15 +204,9 @@ panel_view() {
   kwriteconfig6 "${view[@]}" --group Defaults --key thickness 30
 }
 
-# skwd-wall, the wallpaper picker (installed by the desktop phase), set up
-# as on the machine ARCHMAN is made on: its settings (assets/skwd-wall/
-# config.json: the ARCHMAN preset of its "slices" picker, matugen for its
-# colours, and the rest), its service, the desktop's wallpaper drawn by its
-# Plasma plugin, and the default wallpaper (WALLPAPER, in ~/Pictures/
-# Wallpapers with the others since the desktop phase) applied through it:
-# the plugin keeps a wallpaper per screen, by a name not known before now,
-# which skwd-helm works out. Without skwd-wall (a build failed), nothing:
-# the desktop keeps Plasma's own wallpaper.
+# skwd-wall, the wallpaper picker: its settings, its service, and the
+# desktop's wallpaper drawn by it. Without it (its build failed), Plasma's
+# own wallpaper stays.
 set_up_wallpaper_picker() {
   command -v skwd-helm &>/dev/null && [[ -d /usr/share/plasma/wallpapers/org.skwd.wall.plasma ]] \
     || { note "No skwd-wall, the desktop keeps Plasma's wallpaper"; return 0; }
@@ -232,27 +217,25 @@ set_up_wallpaper_picker() {
   fi
   systemctl --user enable --now skwd-walld.service
   plasma_script 'desktops().forEach(function (d) { d.wallpaperPlugin = "org.skwd.wall.plasma"; });' > /dev/null
-  # The service takes a moment to answer: a few tries.
-  local try applied=0
-  for try in {1..10}; do
-    skwd-helm apply "$HOME/Pictures/Wallpapers/${WALLPAPER##*/}" &>/dev/null && { applied=1; break; }
-    sleep 1
-  done
-  (( applied )) || { note "skwd-wall didn't take the default wallpaper"; return 0; }
-  connect_skwd_colours
+  if apply_default_wallpaper; then
+    connect_skwd_colours
+  else
+    note "skwd-wall didn't take the default wallpaper"
+  fi
 }
 
-# Plasma's colours from the wallpaper, by skwd-wall: with the wallpaper its
-# Plasma plugin draws, Plasma's own accent-from-wallpaper has no picture to
-# take a colour from, so skwd-wall works the colours out (matugen) and
-# makes them Plasma's colour scheme, SkwdManaged, accent and all (the icon
-# theme follows the scheme). It's connected to Plasma once, by its picker
-# (Settings, App themes, KDE Plasma: On), which there's no command for; and
-# not by writing the state that leaves (~/.local/state/skwd-wall-v2/
-# app-themes/kde.json): one skwd-wall didn't make itself, it won't take
-# ("An existing Skwd setup needs review"), nor turn on. So the colours are
-# only regenerated (skwd-helm retheme), in case it connects by itself; the
-# log says whether it did.
+# The service takes a moment to answer: a few tries.
+apply_default_wallpaper() {
+  for _ in {1..10}; do
+    skwd-helm apply "$HOME/Pictures/Wallpapers/${WALLPAPER##*/}" &>/dev/null && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# Plasma's colours from the wallpaper, which skwd-wall works out. They can
+# only be connected in its own settings (see the README's design notes), so
+# this regenerates them, and logs whether they are.
 connect_skwd_colours() {
   command -v matugen &>/dev/null || { note "No matugen, Plasma keeps its own colours"; return 0; }
   skwd-helm retheme &>/dev/null || true
@@ -264,10 +247,8 @@ connect_skwd_colours() {
   fi
 }
 
-# The icon theme: YAMIS, the copy the USB brought (extras/icons) when there
-# is one, so no internet is needed; otherwise downloaded (the repo is the
-# theme, its git files left out). Then the one applied over it, YAMIS
-# Grey, from the installer's assets.
+# YAMIS, from the USB's copy or downloaded, and the one applied over it,
+# YAMIS Grey, from the installer's assets.
 install_icon_theme() {
   local icons=$HOME/.local/share/icons
   mkdir -p "$icons"
@@ -281,9 +262,10 @@ install_icon_theme() {
   kwriteconfig6 --file kdeglobals --group Icons --key Theme "$ICON_THEME_APPLIED"
 }
 
-# Removes the autostart entry and the installer itself, keeping only the
-# log. Only ever the copy the install left in the user's home: the check is
-# a safety net, so this can never delete anything else.
+# ── The end ──
+
+# The installer deletes itself, and keeps only the log. Only ever the copy
+# the install left in the user's home.
 cleanup() {
   rm -f "$HOME/$PLASMA_TWEAKS_AUTOSTART"
   if [[ $SETUP_DIR == "$HOME/$USER_SETUP_DIR" ]]; then

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What the tests share: the installer's files sourced as setup.sh does, with
+# What the tests share: the installer's files sourced as main.sh does, with
 # its settings, and the checks. Sourced, from the repo's top directory.
 set -euo pipefail
 

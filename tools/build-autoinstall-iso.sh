@@ -2,15 +2,9 @@
 # Patches an official Arch Linux ISO into an automated installer: it boots
 # straight into bootstrap.sh, no menu, no typing — and no archiso rebuild.
 #
-# How it works:
-#   - The UEFI boot menu is replaced by one entry, booted at once: the same
-#     kernel/initramfs with "archauto" and quiet-boot options appended.
-#   - archauto.service, added to the live system, runs only when "archauto"
-#     is on the kernel command line. It takes tty1 before the root autologin
-#     does, shows the ARCHMAN logo across two thirds of the screen, with
-#     "Checking if this device is ready..." under it 2 seconds in, while
-#     the network comes up, then runs bootstrap.sh. The installer keeps the
-#     logo up through its own checks (at least 4 seconds in all).
+# How it works: main, below, is the list of steps. What's special about the
+# image, and why, is in the README's design notes ("The USB is the official
+# ISO, patched").
 #
 # Requires root (to loop-mount the EFI image), through sudo, and these
 # packages (it checks first, and prints the command for any missing):
@@ -36,8 +30,27 @@ source "$repo_dir/config.sh"
 source "$repo_dir/lib/system.sh"   # where the USB keeps things (ISO_*), and its small helpers
 for part in fetch aur extras; do source "$repo_dir/tools/iso/$part.sh"; done
 BOOTSTRAP_URL="https://raw.githubusercontent.com/$REPO/$BRANCH/bootstrap.sh"
-CMDLINE_FLAG=archauto
+CMDLINE_FLAG=archauto   # on the kernel's command line: archauto.service then runs
 QUIET_OPTIONS='quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=false vt.global_cursor_default=0'
+
+main() {
+  read_arguments "$@"
+  check_requirements "$@"
+  make_work_folder
+  get_official_iso
+
+  locate_parts
+  extract_live_system
+  add_installer
+  repack_live_system
+  add_boot_entry
+  assemble_iso
+
+  echo "==> Done: $OUT_ISO"
+  echo "Test it first, e.g.: qemu-system-x86_64 -m 2048 -cdrom '$OUT_ISO' -boot d"
+}
+
+# ── Getting ready ──
 
 usage() {
   cat <<USAGE
@@ -57,51 +70,60 @@ Usage: sudo $0 [input-arch.iso] [output.iso]
 USAGE
 }
 
-DOWNLOAD=0
-WIFI_TEST=0
-BUILD_USER=''
-declare -a positional=()
-for arg in "$@"; do
-  case $arg in
-    -d|--download) DOWNLOAD=1 ;;
-    --wifi-test)   WIFI_TEST=1 ;;
-    --build-user=*) BUILD_USER=${arg#*=} ;;
-    -h|--help)     usage; exit 0 ;;
-    -*)            echo "Unknown option: $arg" >&2; usage >&2; exit 1 ;;
-    *)             positional+=("$arg") ;;
-  esac
-done
-# With --download there is no input ISO, so the lone positional is the output.
-if (( DOWNLOAD )); then
-  (( ${#positional[@]} <= 1 )) \
-    || { echo "With --download, only an output path may be given." >&2; exit 1; }
-  IN_ISO=
-  OUT_ISO=${positional[0]:-archlinux-autoinstall.iso}
-else
-  IN_ISO=${positional[0]:-}
-  OUT_ISO=${positional[1]:-archlinux-autoinstall.iso}
-fi
+# Sets DOWNLOAD, WIFI_TEST, BUILD_USER, IN_ISO (empty: to be asked, or
+# downloaded) and OUT_ISO.
+read_arguments() {
+  DOWNLOAD=0 WIFI_TEST=0 BUILD_USER=''
+  local arg
+  local -a positional=()
+  for arg in "$@"; do
+    case $arg in
+      -d|--download) DOWNLOAD=1 ;;
+      --wifi-test)   WIFI_TEST=1 ;;
+      --build-user=*) BUILD_USER=${arg#*=} ;;
+      -h|--help)     usage; exit 0 ;;
+      -*)            echo "Unknown option: $arg" >&2; usage >&2; exit 1 ;;
+      *)             positional+=("$arg") ;;
+    esac
+  done
+  if (( DOWNLOAD )); then   # no input ISO: the one path is the output
+    (( ${#positional[@]} <= 1 )) \
+      || { echo "With --download, only an output path may be given." >&2; exit 1; }
+    IN_ISO=
+    OUT_ISO=${positional[0]:-archlinux-autoinstall.iso}
+  else
+    IN_ISO=${positional[0]:-}
+    OUT_ISO=${positional[1]:-archlinux-autoinstall.iso}
+  fi
+}
+
+# All of it checked before anything is done, not minutes in.
+check_requirements() {
+  check_commands
+  (( EUID == 0 )) || { echo "Must be run as root (needed to loop-mount the EFI image): sudo $0 $*" >&2; exit 1; }
+  check_kernel
+}
 
 # Every command this needs from outside a base install, and its package.
-# All checked up front, before anything is done: a run that stops halfway,
-# minutes in, for want of one of them helps nobody.
-declare -A DEPENDENCIES=(
-  [xorriso]=libisoburn                # reads and writes the ISO
-  [mksquashfs]=squashfs-tools         # repacks the live system
-  [unsquashfs]=squashfs-tools
-  [makechrootpkg]=devtools            # prebuilds the AUR packages, in a clean chroot
-  [mkarchroot]=devtools               # (not with --build-user: makepkg instead)
-  [git]=git                           # fetches their build recipes
-  [curl]=curl                         # downloads the official ISO
-)
-if [[ -n $BUILD_USER ]]; then unset 'DEPENDENCIES[makechrootpkg]' 'DEPENDENCIES[mkarchroot]'; fi
-missing_commands=() missing_packages=()
-for bin in "${!DEPENDENCIES[@]}"; do
-  command -v "$bin" &>/dev/null && continue
-  missing_commands+=("$bin")
-  [[ " ${missing_packages[*]} " == *" ${DEPENDENCIES[$bin]} "* ]] || missing_packages+=("${DEPENDENCIES[$bin]}")
-done
-if (( ${#missing_commands[@]} )); then
+check_commands() {
+  local bin
+  local -a missing_commands=() missing_packages=()
+  local -A dependencies=(
+    [xorriso]=libisoburn                # reads and writes the ISO
+    [mksquashfs]=squashfs-tools         # repacks the live system
+    [unsquashfs]=squashfs-tools
+    [makechrootpkg]=devtools            # prebuilds the AUR packages, in a clean chroot
+    [mkarchroot]=devtools               # (not with --build-user: makepkg instead)
+    [git]=git                           # fetches their build recipes
+    [curl]=curl                         # downloads the official ISO
+  )
+  if [[ -n $BUILD_USER ]]; then unset 'dependencies[makechrootpkg]' 'dependencies[mkarchroot]'; fi
+  for bin in "${!dependencies[@]}"; do
+    command -v "$bin" &>/dev/null && continue
+    missing_commands+=("$bin")
+    [[ " ${missing_packages[*]} " == *" ${dependencies[$bin]} "* ]] || missing_packages+=("${dependencies[$bin]}")
+  done
+  (( ${#missing_commands[@]} )) || return 0
   {
     echo "Building the ISO needs commands this machine doesn't have: ${missing_commands[*]}"
     echo "Install them with this, then run it again:"
@@ -109,34 +131,38 @@ if (( ${#missing_commands[@]} )); then
     echo "  sudo pacman -S --needed ${missing_packages[*]}"
   } >&2
   exit 1
-fi
-(( EUID == 0 )) || { echo "Must be run as root (needed to loop-mount the EFI image): sudo $0 $*" >&2; exit 1; }
-# Mounting the EFI image, near the end, takes the loop driver; after a kernel
-# update, the running kernel's modules are gone from disk, loop's included.
-# Opening its control device loads it, if it can be; /proc/devices then lists
-# it. (Not losetup -f: as root it succeeds without the driver. And the
-# directory too, as in a container it's never there, but loop works.)
-{ true < /dev/loop-control; } 2>/dev/null || true
-if ! grep -q ' loop$' /proc/devices && [[ ! -d /usr/lib/modules/$(uname -r) ]]; then
-  echo "The kernel was updated, reboot before proceeding." >&2
-  exit 1
-fi
+}
 
-# On disk (/var/tmp), not in /tmp: that's usually RAM (tmpfs), and the live
-# system unpacked is some 3.5 GB, then repacked beside itself.
-work=$(mktemp -d -p /var/tmp archman-build.XXXXXX)
-efi_mnt=$work/efi_mnt   # where the EFI image is loop-mounted, near the end
-# On any exit: the EFI image unmounted first (should a step fail while it's
-# mounted), so rm never reaches into it and no loop mount is left behind.
-trap 'mountpoint -q "$efi_mnt" && umount "$efi_mnt"; rm -rf "$work"' EXIT
+# After a kernel update, the running kernel's modules are gone from disk,
+# and mounting the EFI image needs the loop one. Opening its control device
+# loads it, if it can be. (losetup -f wouldn't tell: as root it succeeds
+# without it. The modules' folder too, as a container never has it.)
+check_kernel() {
+  { true < /dev/loop-control; } 2>/dev/null || true
+  if ! grep -q ' loop$' /proc/devices && [[ ! -d /usr/lib/modules/$(uname -r) ]]; then
+    echo "The kernel was updated, reboot before proceeding." >&2
+    exit 1
+  fi
+}
 
-if (( DOWNLOAD )); then
-  download_iso
-elif [[ -z $IN_ISO ]]; then
-  [[ -t 0 ]] || { echo "No input ISO given. Pass one, or --download." >&2; usage >&2; exit 1; }
-  ask_for_iso
-fi
-[[ -f $IN_ISO ]] || { echo "No such file: $IN_ISO" >&2; exit 1; }
+# On disk, not in /tmp, which is usually in memory: it takes some 8 GB. On
+# any exit the EFI image is unmounted before the folder is removed.
+make_work_folder() {
+  work=$(mktemp -d -p /var/tmp archman-build.XXXXXX)
+  efi_mnt=$work/efi_mnt
+  trap 'mountpoint -q "$efi_mnt" && umount "$efi_mnt"; rm -rf "$work"' EXIT
+}
+
+# IN_ISO: the one given, the latest downloaded, or as answered.
+get_official_iso() {
+  if (( DOWNLOAD )); then
+    download_iso
+  elif [[ -z $IN_ISO ]]; then
+    [[ -t 0 ]] || { echo "No input ISO given. Pass one, or --download." >&2; usage >&2; exit 1; }
+    ask_for_iso
+  fi
+  [[ -f $IN_ISO ]] || { echo "No such file: $IN_ISO" >&2; exit 1; }
+}
 
 # Quiet on success, full output on failure.
 run() {
@@ -150,6 +176,22 @@ run() {
     rm -f "$out"
     return "$status"
   fi
+}
+
+# ── Taking the official ISO apart ──
+
+# Where its two parts to change are: the live system (sfs_path) and the EFI
+# boot image (efi_lba, efi_blocks).
+locate_parts() {
+  echo "==> Locating airootfs squashfs and EFI boot image..."
+  local find_log=$work/find.log
+  xorriso -indev "$IN_ISO" -find / -name '*.sfs' >"$find_log" 2>&1 \
+    || { echo "xorriso failed while searching for the squashfs:" >&2; cat "$find_log" >&2; exit 1; }
+  sfs_path=$(awk -F"'" '/airootfs/{print $2; exit}' "$find_log")
+  [[ -n $sfs_path ]] || { echo "Couldn't find airootfs*.sfs in the ISO" >&2; exit 1; }
+  read -r efi_lba efi_blocks < <(locate_efi_image "$IN_ISO")
+  echo "    squashfs: $sfs_path"
+  echo "    efiboot:  LBA $efi_lba, $efi_blocks blocks"
 }
 
 # Prints "<lba> <blocks>" (2048-byte blocks) of the UEFI El Torito boot image.
@@ -166,28 +208,33 @@ locate_efi_image() {
   echo "$lba $blocks"
 }
 
-echo "==> Locating airootfs squashfs and EFI boot image..."
-find_log=$work/find.log
-xorriso -indev "$IN_ISO" -find / -name '*.sfs' >"$find_log" 2>&1 \
-  || { echo "xorriso failed while searching for the squashfs:" >&2; cat "$find_log" >&2; exit 1; }
-sfs_path=$(awk -F"'" '/airootfs/{print $2; exit}' "$find_log")
-[[ -n $sfs_path ]] || { echo "Couldn't find airootfs*.sfs in the ISO" >&2; exit 1; }
-read -r efi_lba efi_blocks < <(locate_efi_image "$IN_ISO")
-echo "    squashfs: $sfs_path"
-echo "    efiboot:  LBA $efi_lba, $efi_blocks blocks"
+extract_live_system() {
+  echo "==> Extracting airootfs squashfs..."
+  run xorriso -osirrox on -indev "$IN_ISO" -extract "$sfs_path" "$work/airootfs.sfs"
+  echo "==> Extracting EFI boot image..."
+  dd if="$IN_ISO" of="$work/efiboot.img" bs=2048 skip="$efi_lba" count="$efi_blocks" status=none
+  echo "==> Adding the automated-install hook..."
+  run unsquashfs -d "$work/airootfs" "$work/airootfs.sfs"
+}
 
-echo "==> Extracting airootfs squashfs..."
-run xorriso -osirrox on -indev "$IN_ISO" -extract "$sfs_path" "$work/airootfs.sfs"
-echo "==> Extracting EFI boot image..."
-dd if="$IN_ISO" of="$work/efiboot.img" bs=2048 skip="$efi_lba" count="$efi_blocks" status=none
+# ── Adding the installer ──
 
-echo "==> Adding the automated-install hook..."
-run unsquashfs -d "$work/airootfs" "$work/airootfs.sfs"
-# The install runs from its own service on tty1, not from the root autologin:
-# with getty@tty1 never starting, no login line, /etc/issue or motd is
-# printed. ConditionKernelCommandLine keeps the stock boot entries (and the
-# stock .automated_script.sh, which handles script=) exactly as they were.
-cat > "$work/airootfs/etc/systemd/system/archauto.service" <<EOF
+add_installer() {
+  share=$work/airootfs/usr/local/share/archauto   # where archauto.sh finds its files
+  add_startup_service
+  add_startup_script
+  add_wifi_screen
+  write_startup_settings
+  # --wifi-test's simulated networks, for that build only.
+  (( ! WIFI_TEST )) || install -Dm644 -t "$share" "$repo_dir/test/wifi-test.sh"
+  prebuild_aur_packages "$work/airootfs$ISO_PACKAGES"
+  carry_plasma_extras "$work/airootfs$ISO_EXTRAS"
+}
+
+# archauto.service: the installer in place of the login on the first
+# console, only when CMDLINE_FLAG is on the kernel's command line.
+add_startup_service() {
+  cat > "$work/airootfs/etc/systemd/system/archauto.service" <<EOF
 [Unit]
 Description=Automated install
 ConditionKernelCommandLine=$CMDLINE_FLAG
@@ -211,91 +258,99 @@ TTYVTDisallocate=yes
 [Install]
 WantedBy=multi-user.target
 EOF
-ln -sf ../archauto.service "$work/airootfs/etc/systemd/system/multi-user.target.wants/archauto.service"
+  ln -sf ../archauto.service "$work/airootfs/etc/systemd/system/multi-user.target.wants/archauto.service"
+}
 
-# The script it runs: tools/archauto.sh, the splash, the network, then the
-# installer. Copied alongside, in share: the patched console fonts the text
-# logo needs (assets/consolefonts), the logo files and fb-logo.py, and its
-# settings.
-share=$work/airootfs/usr/local/share/archauto
-install -Dm644 -t "$share" "$repo_dir"/assets/consolefonts/*.psfu.gz \
-  "$repo_dir"/assets/logo/logo-hd.{txt,colors} "$repo_dir"/tools/fb-logo.py
-# The Wi-Fi screen (phases/wifi.sh) has to work before the installer can be
-# downloaded: so the USB carries what it needs of this installer, its
-# screens and prompts.
-installer=$share/installer
-install -Dm644 -t "$installer" "$repo_dir"/{setup.sh,config.sh}
-install -Dm644 -t "$installer/lib" "$repo_dir"/lib/*.sh
-install -Dm644 -t "$installer/lib/ui" "$repo_dir"/lib/ui/*.sh
-install -Dm644 -t "$installer/phases" "$repo_dir"/phases/wifi.sh
-install -Dm644 -t "$installer/assets/logo" "$repo_dir"/assets/logo/*.{txt,colors}
-install -Dm644 -t "$installer/assets/consolefonts" "$repo_dir"/assets/consolefonts/*.psfu.gz
-# Its settings, baked in at build time: config.sh's values and the logo as
-# lib/ui/art.sh draws it on the console (coloured lines).
-{
-  echo '# Generated by tools/build-autoinstall-iso.sh: tools/archauto.sh reads it.'
-  declare -p REPO BRANCH BOOTSTRAP_URL TAGLINE CONSOLE_PALETTE WIFI_TEST
+# The script it runs, with the fonts and the logo for its splash.
+add_startup_script() {
+  install -Dm755 "$repo_dir/tools/archauto.sh" "$work/airootfs/usr/local/bin/archauto"
+  install -Dm644 -t "$share" "$repo_dir"/assets/consolefonts/*.psfu.gz \
+    "$repo_dir"/assets/logo/logo-hd.{txt,colors} "$repo_dir"/tools/fb-logo.py
+}
+
+# The Wi-Fi screen (phases/wifi.sh) runs before anything can be downloaded:
+# so the USB carries the parts of this installer it needs.
+add_wifi_screen() {
+  local installer=$share/installer
+  install -Dm644 -t "$installer" "$repo_dir"/{main.sh,config.sh}
+  install -Dm644 -t "$installer/lib" "$repo_dir"/lib/*.sh
+  install -Dm644 -t "$installer/lib/ui" "$repo_dir"/lib/ui/*.sh
+  install -Dm644 -t "$installer/phases" "$repo_dir"/phases/wifi.sh
+  install -Dm644 -t "$installer/assets/logo" "$repo_dir"/assets/logo/*.{txt,colors}
+  install -Dm644 -t "$installer/assets/consolefonts" "$repo_dir"/assets/consolefonts/*.psfu.gz
+}
+
+# archauto.conf: config.sh's values, and the logo's lines as lib/ui/art.sh
+# colours them.
+write_startup_settings() {
+  local logo
   logo=$(SETUP_DIR=$repo_dir TERM=linux PATCHED_FONT=1 bash -c \
     'source "$SETUP_DIR/config.sh"; source "$SETUP_DIR/lib/ui.sh"; logo_lines; printf "%s\n" "$LOGO_WIDTH" "${LOGO_LINES[@]}"')
-  printf 'LOGO_WIDTH=%q\nLOGO=%q\n' "${logo%%$'\n'*}" "${logo#*$'\n'}"
-} > "$share/archauto.conf"
-install -Dm755 "$repo_dir/tools/archauto.sh" "$work/airootfs/usr/local/bin/archauto"
-# --wifi-test's simulated networks, for that build only.
-(( ! WIFI_TEST )) || install -Dm644 -t "$share" "$repo_dir/test/wifi-test.sh"
+  {
+    echo '# Generated by tools/build-autoinstall-iso.sh: tools/archauto.sh reads it.'
+    declare -p REPO BRANCH BOOTSTRAP_URL TAGLINE CONSOLE_PALETTE WIFI_TEST
+    printf 'LOGO_WIDTH=%q\nLOGO=%q\n' "${logo%%$'\n'*}" "${logo#*$'\n'}"
+  } > "$share/archauto.conf"
+}
 
-prebuild_aur_packages "$work/airootfs$ISO_PACKAGES"
-carry_plasma_extras "$work/airootfs$ISO_EXTRAS"
+# ── Putting it back together ──
 
-echo "==> Repacking squashfs (this takes a while)..."
-rm -f "$work/airootfs.sfs"
-# The official ISO's own settings (archiso's releng profiledef.sh): xz in
-# 1 MB blocks packs it some 110 MB smaller than zstd did, keeping the image
-# well under GitHub's 2 GB for release files. Slower to pack, a few minutes;
-# the live system unpacking more slowly costs an install a few seconds.
-run mksquashfs "$work/airootfs" "$work/airootfs.sfs" -comp xz -Xbcj x86,arm64 -b 1M -Xdict-size 1M
+# Packed as Arch does it (xz, 1 MB blocks): slower than zstd, but some
+# 110 MB smaller, well under GitHub's 2 GB for a release's file.
+repack_live_system() {
+  echo "==> Repacking squashfs (this takes a while)..."
+  rm -f "$work/airootfs.sfs"
+  run mksquashfs "$work/airootfs" "$work/airootfs.sfs" -comp xz -Xbcj x86,arm64 -b 1M -Xdict-size 1M
+}
 
-echo "==> Adding a boot entry to the EFI image..."
-mkdir -p "$efi_mnt"
-mount -o loop "$work/efiboot.img" "$efi_mnt"
-# Pick the plain install entry by content, not directory order: it has a
-# `linux` line (memtest doesn't) and no accessibility=on (the speech one does).
-default_entry=""
-for f in "$efi_mnt"/loader/entries/*.conf; do
-  grep -q '^linux[[:space:]]' "$f" || continue
-  grep -q 'accessibility=on' "$f" && continue
-  default_entry=$f
-  break
-done
-[[ -n $default_entry ]] || { echo "No suitable Arch boot entry found in efiboot.img" >&2; exit 1; }   # (the trap unmounts)
-new_entry="$efi_mnt/loader/entries/archauto.conf"
-sed "s|^title .*|title   Automated Install ($REPO)|" "$default_entry" > "$new_entry"
-# Quiet boot: no kernel, initramfs or systemd messages and no cursor, so
-# the firmware logo stays up until the graphics driver takes over, and the
-# next thing on screen is archauto's logo.
-sed -i "s/^options \(.*\)/options \1 $CMDLINE_FLAG $QUIET_OPTIONS/" "$new_entry"
-# No menu: this is the only entry, booted at once. (The ISO's own entries are
-# removed; the BIOS boot menu, syslinux, is untouched, but the installer
-# needs UEFI anyway.)
-find "$efi_mnt/loader/entries" -name '*.conf' ! -name archauto.conf -delete
-printf 'default archauto.conf\ntimeout 0\neditor no\n' > "$efi_mnt/loader/loader.conf"
-umount "$efi_mnt"
+# The boot menu's only entry, started at once: the official one with
+# CMDLINE_FLAG and no messages (QUIET_OPTIONS), so nothing shows between
+# the firmware's logo and ours. (Not the BIOS boot menu: the installer
+# needs UEFI.)
+add_boot_entry() {
+  echo "==> Adding a boot entry to the EFI image..."
+  mkdir -p "$efi_mnt"
+  mount -o loop "$work/efiboot.img" "$efi_mnt"
+  local official_entry new_entry=$efi_mnt/loader/entries/archauto.conf
+  official_entry=$(find_install_entry)
+  [[ -n $official_entry ]] || { echo "No suitable Arch boot entry found in efiboot.img" >&2; exit 1; }   # (the trap unmounts)
+  sed "s|^title .*|title   Automated Install ($REPO)|" "$official_entry" > "$new_entry"
+  sed -i "s/^options \(.*\)/options \1 $CMDLINE_FLAG $QUIET_OPTIONS/" "$new_entry"
+  find "$efi_mnt/loader/entries" -name '*.conf' ! -name archauto.conf -delete
+  printf 'default archauto.conf\ntimeout 0\neditor no\n' > "$efi_mnt/loader/loader.conf"
+  umount "$efi_mnt"
+}
 
-# Only the squashfs needs xorriso's remastering (it changed size). The EFI
-# image kept its size, so it's overwritten in place afterwards — at the
-# offset re-queried from the *output* ISO, since remastering can move it.
-echo "==> Assembling patched ISO..."
-run xorriso -indev "$IN_ISO" -outdev "$OUT_ISO" \
-  -boot_image any replay \
-  -map "$work/airootfs.sfs" "$sfs_path" \
-  -changes_pending yes
+# Prints the plain install entry's file, told by its content: it has a
+# `linux` line (memtest's doesn't) and no accessibility=on (speech's does).
+find_install_entry() {
+  local f
+  for f in "$efi_mnt"/loader/entries/*.conf; do
+    grep -q '^linux[[:space:]]' "$f" || continue
+    grep -q 'accessibility=on' "$f" && continue
+    echo "$f"
+    return 0
+  done
+}
 
-echo "==> Patching EFI boot image into place..."
-read -r new_efi_lba new_efi_blocks < <(locate_efi_image "$OUT_ISO")
-if (( new_efi_blocks != efi_blocks )); then
-  echo "EFI image size changed after remastering ($efi_blocks -> $new_efi_blocks blocks); aborting." >&2
-  exit 1
-fi
-dd if="$work/efiboot.img" of="$OUT_ISO" bs=2048 seek="$new_efi_lba" conv=notrunc status=none
+# xorriso swaps in the new live system, which changed size. The EFI image
+# kept its size, so it's then written over the old one, wherever that is in
+# the new ISO.
+assemble_iso() {
+  echo "==> Assembling patched ISO..."
+  run xorriso -indev "$IN_ISO" -outdev "$OUT_ISO" \
+    -boot_image any replay \
+    -map "$work/airootfs.sfs" "$sfs_path" \
+    -changes_pending yes
 
-echo "==> Done: $OUT_ISO"
-echo "Test it first, e.g.: qemu-system-x86_64 -m 2048 -cdrom '$OUT_ISO' -boot d"
+  echo "==> Patching EFI boot image into place..."
+  local new_efi_lba new_efi_blocks
+  read -r new_efi_lba new_efi_blocks < <(locate_efi_image "$OUT_ISO")
+  if (( new_efi_blocks != efi_blocks )); then
+    echo "EFI image size changed after remastering ($efi_blocks -> $new_efi_blocks blocks); aborting." >&2
+    exit 1
+  fi
+  dd if="$work/efiboot.img" of="$OUT_ISO" bs=2048 seek="$new_efi_lba" conv=notrunc status=none
+}
+
+main "$@"

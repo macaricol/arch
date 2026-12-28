@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
-# Phase 3 — the desktop, as the new user, inside arch-chroot: run by the
-# chroot phase, carrying on the installer's console and progress bar, with
-# sudo allowed without a password while it runs. Drivers, desktop, apps,
-# services.
+# The desktop phase: the desktop and the apps, as the new user, inside the
+# new system. Started by the chroot phase, on the installer's screen and
+# progress bar.
 
-phase_desktop() {
-  # Weight: measured on a VM (81 s, once merged).
+set_up_desktop() {
+  # A step's number is its weight in the progress bar: roughly its seconds.
   step "Installing the desktop and apps" 80
   note "Installing KDE Plasma, the desktop you'll log into, and your apps. This is the big download."
   install_desktop_packages
 
-  # Weight: by whether the USB brought them prebuilt (aur_weight); not a
-  # number here, so step_weights leaves it to the totals' callers.
+  # (Weighed by which packages the USB brought prebuilt.)
   step "Installing extras from the Arch community" "$(aur_weight "$SETUP_DIR/packages")"
   install_aur_packages
 
-  # The settings, a second or so each: one step, not a screen flashing past
-  # for each. Weight: the parts' measured times; the look's files the most.
   step "Setting up your desktop" 11
   note "The login screen, wallpapers, keyboard, sound, video player, file sharing and Bluetooth..."
+  configure_desktop
+
+  log_step_time   # the install phase shows the last screen, and restarts
+}
+
+# One step for all of these, as each takes a second or so. share splits the
+# step's part of the bar between them.
+configure_desktop() {
   share 0 500
   install_look_files
   configure_login_screen
@@ -28,15 +32,46 @@ phase_desktop() {
   configure_audio
   configure_samba
   share 700 1000
-  # The desktop's layout and theme: applied the first time you log in.
   schedule_plasma_tweaks
   configure_shortcuts
   enable_service bluetooth sddm
-
-  # The installer asks for the look, then shows its own last screen and
-  # reboots. The last step's time goes in the log first.
-  log_step_time
 }
+
+# ── Packages ──
+
+# Everything from the official repos, in one go. If the servers don't have
+# a version any more, again with fresh package lists: -Syu, as the system
+# then has to be up to date with them.
+install_desktop_packages() {
+  local -a packages=("${KDE_PACKAGES[@]}" "${EXTRA_PACKAGES[@]}" base-devel)
+  if [[ -n $(gpu_vendors) ]]; then
+    packages+=("${GAMING_PACKAGES[@]}")
+  else
+    # Without a real graphics driver, Steam would bring in software Vulkan
+    # or NVIDIA's (see the README's design notes).
+    warn "Skipping Steam: no gaming graphics card found"
+  fi
+  run sudo pacman -S --needed --noconfirm "${packages[@]}" && return 0
+  warn "Some downloads weren't available, getting the latest package lists..."
+  retry 10 run sudo pacman -Syu --needed --noconfirm "${packages[@]}" \
+    || die "Couldn't download the desktop. Check your internet connection."
+}
+
+# Each package has a share of the step's bar, by its weight.
+install_aur_packages() {
+  note "Adding a few extras from the Arch community..."
+  local pkg parts used=0 part
+  parts=$(aur_weight "$SETUP_DIR/packages")
+  (( parts )) || return 0   # (AUR_PACKAGES empty)
+  for pkg in "${AUR_PACKAGES[@]}"; do
+    part=$(aur_weight "$SETUP_DIR/packages" "$pkg")
+    share $(( 1000 * used / parts )) $(( 1000 * (used + part) / parts ))
+    aur_install "$pkg"
+    used=$(( used + part ))
+  done
+}
+
+# ── Apps and sound ──
 
 configure_mpv() {
   write_file /etc/mpv/input.conf <<'EOF'
@@ -47,12 +82,9 @@ WHEEL_RIGHT   add volume 2
 EOF
 }
 
-# PipeWire ships upmixing off: a stereo stream on a surround card feeds front
-# L/R and leaves every other speaker silent. The same drop-in has to go in two
-# places, because the channel mixing happens in whichever client library the
-# app uses — client.conf.d covers native PipeWire apps (mpv, Firefox/Zen's
-# native backend), pipewire-pulse.conf.d covers everything speaking PulseAudio.
-# Miss either one and half your applications quietly stay stereo.
+# Stereo sound on every speaker of a surround set. The same file for the two
+# ways apps reach PipeWire: with only one, half of them stay stereo. Nothing
+# for mpv, on purpose. (See the README's design notes.)
 configure_audio() {
   (( UPMIX_SURROUND )) || return 0
 
@@ -69,44 +101,43 @@ stream.properties = {
 }
 EOF
   done
-
-  # Deliberately nothing here for mpv: it already hands PipeWire a stereo
-  # stream and lets the upmix do the work. Forcing audio-channels=7.1 would
-  # make mpv pad the extra channels with silence itself, and PipeWire would
-  # then see 8ch and skip upmixing entirely — front L/R only again.
 }
 
-# These three run here, as root (sudo), before the first boot, rather than
-# in plasma-tweaks: that runs as the user in the first Plasma session, after
-# the login screen has been shown and typed into, with no sudo.
+# ── The look and the login screen ──
 
-# The files of both looks, whichever is chosen at the end (phases/look.sh
-# switches one on; the other stays available in System Settings): the
-# astronaut SDDM theme, with the wallpapers and its fonts, and the ARCHMAN
-# login screen.
+# The files of both looks, whichever is chosen at the end: phases/look.sh
+# switches one on, and the other stays available in System Settings.
 install_look_files() {
-  local astronaut=/usr/share/sddm/themes/$ASTRONAUT_THEME
-  share 0 700   # the step's bar shares (lib/ui/progress.sh's share): the clone is the big one
-  git_clone "$ASTRONAUT_REPO" "$astronaut" as_root
+  share 0 700   # (the download is most of it)
+  download_astronaut_login_screen
   share 700 1000
-  sudo cp -r "$astronaut"/Fonts/* /usr/share/fonts/
-  run sudo fc-cache -f
+  install_astronaut_fonts
+  install_archman_login_screen
+  install_wallpapers
+}
 
-  # The ARCHMAN login screen (assets/sddm/archman).
+ASTRONAUT_DIR=/usr/share/sddm/themes/$ASTRONAUT_THEME
+download_astronaut_login_screen() { git_clone "$ASTRONAUT_REPO" "$ASTRONAUT_DIR" as_root; }
+install_astronaut_fonts() {
+  sudo cp -r "$ASTRONAUT_DIR"/Fonts/* /usr/share/fonts/
+  run sudo fc-cache -f
+}
+
+install_archman_login_screen() {
   local theme_dir=/usr/share/sddm/themes/$SDDM_THEME
   sudo rm -rf "$theme_dir"
   sudo install -Dm644 -t "$theme_dir" "$SETUP_DIR/assets/sddm/archman"/*
+}
 
-  # The wallpapers (assets/wallpapers): system-wide, for the desktop's and
-  # the lock screen's default (WALLPAPER), and in the user's
-  # ~/Pictures/Wallpapers, where skwd-wall finds them.
+# System-wide, for the desktop and the lock screen, and in the user's
+# Pictures, where the wallpaper picker finds them.
+install_wallpapers() {
   sudo install -Dm644 -t "$WALLPAPERS_DIR" "$SETUP_DIR/assets/wallpapers"/*
   mkdir -p "$HOME/Pictures/Wallpapers"
   cp "$SETUP_DIR/assets/wallpapers"/* "$HOME/Pictures/Wallpapers/"
 }
 
-# SDDM's settings, the same with either look; its theme comes with the look
-# (phases/look.sh). Read when the login screen starts.
+# The settings both looks share; the theme comes with the look.
 configure_login_screen() {
   local conf=(--file /etc/sddm.conf.d/kde_settings.conf)
   sudo mkdir -p /etc/sddm.conf.d
@@ -116,13 +147,14 @@ configure_login_screen() {
   sudo kwriteconfig6 "${conf[@]}" --group Users   --key MaximumUid 60513
 }
 
-# The keyboard layout chosen in the install phase (X11_LAYOUT, X11_VARIANT,
-# X11_OPTIONS) for the login screen and for Plasma, both read when they
-# start.
+# The layout chosen in the install phase (X11_LAYOUT, X11_VARIANT,
+# X11_OPTIONS). The login screen ignores Plasma's setting, so it's set for
+# each: or the first password would be typed on a US layout.
 configure_keyboard() {
-  # SDDM's greeter runs on X11 and ignores Plasma's keyboard setting
-  # (kxkbrc): without this, the first password is typed on a US layout, and
-  # one with characters that move between layouts is refused.
+  configure_login_screen_keyboard
+  configure_plasma_keyboard
+}
+configure_login_screen_keyboard() {
   {
     printf 'Section "InputClass"\n    Identifier "system-keyboard"\n    MatchIsKeyboard "on"\n'
     printf '    Option "XkbLayout" "%s"\n' "$X11_LAYOUT"
@@ -130,6 +162,8 @@ configure_keyboard() {
     [[ -z $X11_OPTIONS ]] || printf '    Option "XkbOptions" "%s"\n' "$X11_OPTIONS"
     printf 'EndSection\n'
   } | write_file /etc/X11/xorg.conf.d/00-keyboard.conf
+}
+configure_plasma_keyboard() {
   local layout=(--file kxkbrc --group Layout)
   kwriteconfig6 "${layout[@]}" --key LayoutList "$X11_LAYOUT"
   kwriteconfig6 "${layout[@]}" --key VariantList "$X11_VARIANT"
@@ -140,6 +174,7 @@ configure_keyboard() {
   kwriteconfig6 "${layout[@]}" --key Use true
 }
 
+# Folders shared from Dolphin, on the local network.
 configure_samba() {
   sudo mkdir -p /var/lib/samba/usershares
   sudo groupadd -r sambashare 2>/dev/null || true
@@ -164,59 +199,16 @@ EOF
   enable_service smb nmb
 }
 
-# Everything from the official repos in one pacman transaction: the
-# package lists in config.sh, plus base-devel (for the AUR builds). One
-# transaction, not one per list: pacman's checks and post-install hooks
-# (font, icon, desktop caches...) then run once. -S, not -Syu: the package
-# lists are the ones pacstrap synced moments ago, so nothing needs updating.
-# Unless a version they list is on none of the mirrors any more: the mirrors
-# sync at different times, so one ahead of the lists has deleted it while
-# one behind never had the new one (seen: dolphin gone from
-# geo.mirror.pkgbuild.com, noto-fonts not yet on glua.ua.pt). Then fresh
-# lists, and -Syu, as packages from newer lists need the system up to date.
-install_desktop_packages() {
-  local -a packages=("${KDE_PACKAGES[@]}" "${EXTRA_PACKAGES[@]}" base-devel)
-  if [[ -n $(gpu_vendors) ]]; then
-    packages+=("${GAMING_PACKAGES[@]}")
-  else
-    # Without a real GPU driver, steam's 32-bit Vulkan dependency can only be
-    # met by software Vulkan (breaks the login screen's video) or by pacman
-    # picking lib32-nvidia-utils. Neither is worth it on a VM.
-    warn "Skipping Steam: no gaming graphics card found"
-  fi
-  run sudo pacman -S --needed --noconfirm "${packages[@]}" && return 0
-  warn "Some downloads weren't available, getting the latest package lists..."
-  retry 10 run sudo pacman -Syu --needed --noconfirm "${packages[@]}" \
-    || die "Couldn't download the desktop. Check your internet connection."
-}
+# ── For the first login ──
 
-install_aur_packages() {
-  note "Adding a few extras from the Arch community..."
-  # The step's bar shares (lib/ui/progress.sh's share), one per package, by its
-  # weight (aur_weight).
-  local pkg parts used=0 part
-  parts=$(aur_weight "$SETUP_DIR/packages")
-  (( parts )) || return 0   # (AUR_PACKAGES empty)
-  for pkg in "${AUR_PACKAGES[@]}"; do
-    part=$(aur_weight "$SETUP_DIR/packages" "$pkg")
-    share $(( 1000 * used / parts )) $(( 1000 * (used + part) / parts ))
-    aur_install "$pkg"
-    used=$(( used + part ))
-  done
-}
-
-# Global shortcuts, for the apps installed above: Alt+W opens skwd-wall, the
-# wallpaper picker. Written before the first login, as Plasma's shortcut
-# service reads them when the session starts: an app's launch shortcut,
-# under its launcher entry's name in kglobalshortcutsrc's [services].
+# Alt+W opens skwd-wall, the wallpaper picker. Set before the first login,
+# as Plasma reads the shortcuts when it starts.
 configure_shortcuts() {
   kwriteconfig6 --file kglobalshortcutsrc --group services --group skwd-wall-v2.desktop --key _launch "Alt+W"
 }
 
-# Plasma writes several of the config files plasma-tweaks edits during its own
-# startup, so that phase can't run from here: autostart it in the first
-# session instead, in phase 2 (after the shell is up); it waits for Plasma
-# to settle itself (wait_for_plasma).
+# The plasma-tweaks phase starts by itself in the first session: Plasma
+# writes the files it changes as it starts, so it can't run from here.
 schedule_plasma_tweaks() {
   local entry=$HOME/$PLASMA_TWEAKS_AUTOSTART
   mkdir -p "${entry%/*}"
@@ -224,7 +216,7 @@ schedule_plasma_tweaks() {
 [Desktop Entry]
 Type=Application
 Name=Arch setup: Plasma first-login tweaks
-Exec=bash '$SETUP_DIR/setup.sh' plasma-tweaks
+Exec=bash '$SETUP_DIR/main.sh' plasma-tweaks
 X-KDE-autostart-phase=2
 EOF
 }

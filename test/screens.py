@@ -195,8 +195,8 @@ DRIVE = next((str(p) for p in sorted(pathlib.Path("/dev").iterdir()) if p.is_blo
 LSBLK = f'#!/bin/bash\n[[ $* == *PATH* ]] && echo "{DRIVE} 10G disk Test Drive"\n'
 WIFI = dict(busctl=BUSCTL, iwctl=IWCTL, curl=CURL, rfkill=NOTHING, loadkeys=NOTHING)
 TESTS = {
-    wifi: (["bash", "setup.sh", "wifi"], WIFI),
-    no_wifi_adapter: (["bash", "setup.sh", "wifi"], dict(WIFI, busctl=NOTHING)),
+    wifi: (["bash", "main.sh", "wifi"], WIFI),
+    no_wifi_adapter: (["bash", "main.sh", "wifi"], dict(WIFI, busctl=NOTHING)),
     questions: (["bash", "-c", QUESTIONS], dict(lsblk=LSBLK, loadkeys=NOTHING, findmnt="#!/bin/bash\nexit 1\n")),
     steps: (["bash", "-c", STEPS], {}),
 }
