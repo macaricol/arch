@@ -149,8 +149,8 @@ mirror is `ISO_MIRROR` in `config.sh`.
       check.sh                 every check that needs no VM, in seconds: run it before pushing
       unit.sh, lib.sh          the functions that only work something out, and what the tests share
       screens.py               the Wi-Fi screen, the questions and the steps, in a terminal, with stand-ins for iwd and the rest
-      rebuild-test.sh          a fresh test round: the USB rebuilt (or --reuse'd), a new VM booted from it (--record: a video)
-      new-test-vm.sh           the VirtualBox VM itself
+      start-test-run.sh        a fresh test round: the USB rebuilt (or --reuse'd), a new VM booted from it (--record: a video)
+      build-test-vm.sh         the VirtualBox VM itself
       test-plasma-layout.sh    the first login's panel layout, dry run, without touching a desktop
       wifi-test.sh             simulated Wi-Fi networks, on a USB built --wifi-test only
 
@@ -188,7 +188,7 @@ all. It installs nothing. GitHub runs it on every push. shellcheck and
 qt6-declarative are optional; what they check is skipped without them.
 
 What it can't reach is the USB itself and an actual install. For that,
-`test/rebuild-test.sh` builds the USB image and boots a VirtualBox VM from
+`test/start-test-run.sh` builds the USB image and boots a VirtualBox VM from
 it. Run it as your user; it installs from the branch checked out, as pushed
 to GitHub. The last round's VM and image are only deleted once the new
 image is built.
