@@ -11,7 +11,7 @@
 #     main.sh look            inside the new system, as root (started by install)
 #   main.sh plasma-tweaks   at the first login, as the user
 #
-# The USB (tools/archauto.sh) starts the first two; install through
+# The USB (usb/on-boot/archauto.sh) starts the first two; install through
 # bootstrap.sh, which downloads this. Each phase is a file in phases/, and
 # its first function lists what it does, in order.
 set -euo pipefail

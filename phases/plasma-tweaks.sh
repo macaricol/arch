@@ -234,7 +234,7 @@ apply_default_wallpaper() {
 }
 
 # Plasma's colours from the wallpaper, which skwd-wall works out. They can
-# only be connected in its own settings (see the README's design notes), so
+# only be connected in its own settings (see docs/design-notes.md), so
 # this regenerates them, and logs whether they are.
 connect_skwd_colours() {
   command -v matugen &>/dev/null || { note "No matugen, Plasma keeps its own colours"; return 0; }

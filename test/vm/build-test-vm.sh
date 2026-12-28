@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Creates a VirtualBox VM to try the ARCHMAN USB in: 4096 MB of memory, 8
 # CPUs, a 20.5 GB disk, EFI (the USB boots in UEFI mode only), booting the
-# ISO that tools/build-autoinstall-iso.sh made. It starts it, too.
+# ISO that usb/build.sh made. It starts it, too.
 #
-#   test/build-test-vm.sh [--record] [ISO] [NAME]
+#   test/vm/build-test-vm.sh [--record] [ISO] [NAME]
 #
 # ISO defaults to archlinux-autoinstall.iso, NAME to archman-test. It never
 # replaces a VM: with one of that name already there, it says how to delete
@@ -25,7 +25,7 @@ iso=${1:-archlinux-autoinstall.iso}
 name=${2:-archman-test}
 
 command -v VBoxManage &>/dev/null || { echo "VirtualBox isn't installed (sudo pacman -S virtualbox)" >&2; exit 1; }
-[[ -f $iso ]] || { echo "No such ISO: $iso (build it with: sudo tools/build-autoinstall-iso.sh)" >&2; exit 1; }
+[[ -f $iso ]] || { echo "No such ISO: $iso (build it with: sudo usb/build.sh)" >&2; exit 1; }
 iso=$(realpath "$iso")
 if VBoxManage showvminfo "$name" &>/dev/null; then
   echo "A VM called $name already exists. Delete it first (this deletes its disk too):" >&2

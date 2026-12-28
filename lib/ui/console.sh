@@ -19,7 +19,7 @@ C_ERROR=$'\e[91m'       # 9  errors
 C_SELECTED=$'\e[30;46m' C_UNSELECTED=$'\e[97;44m'
 # ᗧ and ⬤ are Pac-Man, open and closed, chomping in run's spinner. On the
 # console they come from the fonts in assets/consolefonts
-# (tools/make-console-fonts.py); in a terminal emulator, from its own font.
+# (artwork/make-console-fonts.py); in a terminal emulator, from its own font.
 # In his yellow: palette slot 3 on the console (not bold, which there turns
 # it into slot 11), elsewhere as RGB, since a terminal emulator doesn't use
 # CONSOLE_PALETTE.
@@ -97,7 +97,7 @@ palette_codes() {
 }
 
 # The console font: the one the USB's start-up picked and loaded
-# (tools/archauto.sh: the patched copy nearest ~48 rows, at least 80
+# (usb/on-boot/archauto.sh: the patched copy nearest ~48 rows, at least 80
 # columns), passed down as CONSOLE_FONT. Not chosen again here: each font
 # tried redraws the whole screen, the splash's logo wiped and its text
 # re-laid in that font's grid, a flash with the text out of place. Only

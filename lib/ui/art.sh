@@ -21,7 +21,7 @@ logo_lines() {
   mapfile -t attrs < "$colours"
   LOGO_WIDTH=${#lines[0]}
   local i
-  local -a slots=(0 6 2 3)   # the logo's four colours, by palette slot (as tools/archauto.sh's, make-sddm-theme.py's)
+  local -a slots=(0 6 2 3)   # the logo's four colours, by palette slot (as usb/on-boot/archauto.sh's, make-sddm-theme.py's)
   palette_codes
   for i in 0 1 2 3; do fg[i]=${PALETTE_FG[slots[i]]} bg[i]=${PALETTE_BG[slots[i]]}; done
   bg[0]=49   # the dark: whatever the background is (slot 0 on the console)
@@ -39,7 +39,7 @@ logo_lines() {
   done
 }
 
-# tux_lines — Tux on his splat (assets/tux, tools/make-tux.py) as printable
+# tux_lines — Tux on his splat (assets/tux, artwork/make-tux.py) as printable
 # lines in TUX_LINES, its width in TUX_WIDTH: tux-hd, at the logo's
 # resolution, when the patched font with its cells is loaded (sharpest),
 # else tux, in half blocks. Its .colors file gives each

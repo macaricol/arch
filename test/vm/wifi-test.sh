@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Simulated Wi-Fi networks, for trying the Wi-Fi screen in a VM: on the USB
-# only when built with --wifi-test (tools/build-autoinstall-iso.sh), where
-# the USB's start-up (tools/archauto.sh) sources this and calls
+# only when built with --wifi-test (usb/build.sh), where
+# the USB's start-up (usb/on-boot/archauto.sh) sources this and calls
 # wifi_test_setup, then wifi_test_wait_station. Functions only.
 #
 # Three simulated radios (mac80211_hwsim), two of them access points,

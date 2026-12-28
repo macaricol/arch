@@ -3,15 +3,15 @@
 # then deletes the test VM and the last image, and creates and starts a new
 # VM with the new one. A build that fails leaves the last round's as it was.
 #
-#   test/start-test-run.sh [--wifi-test] [--record] [--reuse] [OFFICIAL_ISO]
+#   test/vm/start-test-run.sh [--wifi-test] [--record] [--reuse] [OFFICIAL_ISO]
 #
 # --wifi-test builds the image with simulated Wi-Fi networks, for trying the
-# Wi-Fi screen in the VM (see tools/build-autoinstall-iso.sh). --reuse
+# Wi-Fi screen in the VM (see usb/build.sh). --reuse
 # skips the build: the VM boots the image already here (from the last round,
-# or tools/build-autoinstall-iso.sh run by hand), as it is; for a change to
+# or usb/build.sh run by hand), as it is; for a change to
 # the installer alone, which the image downloads from GitHub anyway. --record
 # records the VM's screen, to archman-test-screen0.webm here (see
-# test/build-test-vm.sh); the last round's video goes either way.
+# test/vm/build-test-vm.sh); the last round's video goes either way.
 # OFFICIAL_ISO defaults to the newest official ISO here (archlinux-
 # YYYY.MM.DD-x86_64.iso, as the builder downloads it); with none here, the
 # latest is downloaded, and kept for the next rounds. Run it as your
@@ -23,7 +23,7 @@
 # that branch has work GitHub doesn't have yet.
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 build_options=() vm_options=() reuse=0
 while [[ ${1:-} == --* ]]; do
   case $1 in
@@ -64,7 +64,7 @@ else
   trap 'rm -f "$new"' EXIT
   rm -f "$new"
   echo "==> Building $image from ${official:-the latest official ISO (none here)}, for branch $branch"
-  sudo BRANCH="$branch" tools/build-autoinstall-iso.sh "${build_options[@]}" "${official:---download}" "$new"
+  sudo BRANCH="$branch" usb/build.sh "${build_options[@]}" "${official:---download}" "$new"
   sudo chown "$(id -u):$(id -g)" "$new"   # yours, not root's
 fi
 
@@ -90,4 +90,4 @@ fi
 (( reuse )) || mv -f "$new" "$image"
 
 echo "==> Creating the test VM"
-test/build-test-vm.sh "${vm_options[@]}" "$image" "$vm"
+test/vm/build-test-vm.sh "${vm_options[@]}" "$image" "$vm"

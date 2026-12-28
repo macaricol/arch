@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The ARCHMAN USB's way in: its start-up (tools/build-autoinstall-iso.sh)
+# The ARCHMAN USB's way in: its start-up (usb/on-boot/archauto.sh)
 # fetches this and pipes it into bash, quietly, under its splash.
 #
 # Fetches the repo once as a tarball (no per-file downloads), unpacks the

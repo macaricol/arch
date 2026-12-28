@@ -9,7 +9,7 @@ colour scheme.
 
 Run it again only to change which icons, or how much; the output is
 committed:
-  tools/make-yamis-grey.py YAMIS_DIR    (a checkout of ICON_THEME_REPO)
+  artwork/make-yamis-grey.py YAMIS_DIR    (a checkout of ICON_THEME_REPO)
 """
 import pathlib
 import re

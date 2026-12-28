@@ -1,7 +1,7 @@
 #!/bin/bash
 # The ARCHMAN USB's start-up: the splash, the network, then the installer,
 # downloaded from GitHub. archauto.service runs it on the first console
-# (both put on the USB by tools/build-autoinstall-iso.sh).
+# (both put on the USB by usb/build.sh).
 
 # Its files on the USB: its settings (REPO, BRANCH, BOOTSTRAP_URL, TAGLINE,
 # CONSOLE_PALETTE, WIFI_TEST, LOGO, LOGO_WIDTH), the fonts, the logo, and a
@@ -174,7 +174,7 @@ give_up() {
 
 # ── Testing in a VM (a USB built with --wifi-test) ──
 
-# Simulated networks (test/wifi-test.sh, on the USB only then).
+# Simulated networks (test/vm/wifi-test.sh, on the USB only then).
 set_up_simulated_wifi() {
   export WIFI_TEST
   source "$share/wifi-test.sh"

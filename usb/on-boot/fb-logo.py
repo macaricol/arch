@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the ARCHMAN logo straight onto the framebuffer: centred, two thirds
 of the screen's width, pixels kept sharp (nearest neighbour), on the
-palette's background. The USB's start-up script (tools/build-autoinstall-iso.sh)
+palette's background. The USB's start-up script (usb/on-boot/archauto.sh)
 shows it for a few seconds before the installer takes over; the console's
 own characters can't scale the logo to a proportion of the screen.
 

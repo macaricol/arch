@@ -34,8 +34,8 @@ retry() {
   return 1
 }
 
-# Where the USB keeps the AUR packages built with it (tools/
-# build-autoinstall-iso.sh), on the live system. The install phase copies
+# Where the USB keeps the AUR packages built with it
+# (usb/build.sh), on the live system. The install phase copies
 # them into the installer's packages/ for the desktop phase.
 ISO_PACKAGES=/usr/local/share/archauto/packages
 # And the first Plasma session's downloads, made when the USB was built

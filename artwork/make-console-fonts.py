@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Builds assets/consolefonts/: the three console fonts tools/archauto.sh
+"""Builds assets/consolefonts/: the three console fonts usb/on-boot/archauto.sh
 picks from, each with these glyphs added:
 
   ᗧ (U+15E7)     Pac-Man, mouth open to the right: the spinner's
   ⬤ (U+2B24)     Pac-Man, mouth closed: the same circle, for its chomp
   U+E010         a round bullet, for typed passwords (the fonts' own •
                  ranges from a square to a diamond); the login screen's
-                 dot.png too (tools/make-sddm-theme.py)
+                 dot.png too (artwork/make-sddm-theme.py)
   ▂ (U+2582)     the lower quarter of a cell, and U+E011 the upper one (the
                  console maps no characters beyond U+FFFF, which the
                  standard upper quarter is): the installer's text box, a
                  quarter row taller above and below its text (lib/prompt.sh's
                  field)
-  U+E100 + n     the cells of assets/logo/logo-hd.txt (tools/make-logo.py)
-                 and assets/tux/tux-hd.txt (tools/make-tux.py): each a 2 x 4
+  U+E100 + n     the cells of assets/logo/logo-hd.txt (artwork/make-logo.py)
+                 and assets/tux/tux-hd.txt (artwork/make-tux.py): each a 2 x 4
                  grid of blocks, bit n set for each one filled
   ▏▎▍▌▋▊▉        left eighths of a cell, for the progress bar's leading edge
                  (lib/ui/progress.sh's draw_progress); the fonts that already have
@@ -29,10 +29,10 @@ letters in the 512-glyph font).
 The two Pac-Men are as tall as the font's capital O and centred on it, so
 they sit in a line of text like a letter.
 
-Run it again to change the drawing, and after tools/make-logo.py or
-tools/make-tux.py (their cells); then tools/make-sddm-theme.py, whose
+Run it again to change the drawing, and after artwork/make-logo.py or
+artwork/make-tux.py (their cells); then artwork/make-sddm-theme.py, whose
 images use these fonts. The output is committed:
-  tools/make-console-fonts.py
+  artwork/make-console-fonts.py
 """
 import gzip
 import math

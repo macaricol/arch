@@ -36,7 +36,7 @@ jobs:
           echo "NAME=archman-$(date -u +%Y.%m.%d)" >> "$GITHUB_ENV"
           docker run --rm --privileged -v "$PWD:/repo" -w /repo \
             -e BRANCH="${{ github.ref_name }}" -e REPO="${{ github.repository }}" \
-            archlinux:latest tools/ci-build-iso.sh "archman-$(date -u +%Y.%m.%d).iso"
+            archlinux:latest usb/build-monthly.sh "archman-$(date -u +%Y.%m.%d).iso"
 
       - name: Publish it as a release
         env:

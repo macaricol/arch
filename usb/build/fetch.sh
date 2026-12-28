@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The official Arch ISO for tools/build-autoinstall-iso.sh: downloaded and
+# The official Arch ISO for usb/build.sh: downloaded and
 # verified, or one already here. download_iso and ask_for_iso set IN_ISO.
 
 # Prints "<filename> <sha256>" for the current release. sha256sums.txt lists

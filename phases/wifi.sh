@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Wi-Fi phase, on the USB, as root: pick a network, type its password,
-# connected. tools/archauto.sh starts it when there's no cable, from the
+# connected. usb/on-boot/archauto.sh starts it when there's no cable, from the
 # copy of this installer the USB carries, as nothing can be downloaded yet.
 #
 # The USB's Wi-Fi is iwd: asked over D-Bus (busctl) for the networks, and

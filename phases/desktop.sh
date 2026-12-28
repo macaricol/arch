@@ -48,7 +48,7 @@ install_desktop_packages() {
     packages+=("${GAMING_PACKAGES[@]}")
   else
     # Without a real graphics driver, Steam would bring in software Vulkan
-    # or NVIDIA's (see the README's design notes).
+    # or NVIDIA's (see docs/design-notes.md).
     warn "Skipping Steam: no gaming graphics card found"
   fi
   run sudo pacman -S --needed --noconfirm "${packages[@]}" && return 0
@@ -84,7 +84,7 @@ EOF
 
 # Stereo sound on every speaker of a surround set. The same file for the two
 # ways apps reach PipeWire: with only one, half of them stay stereo. Nothing
-# for mpv, on purpose. (See the README's design notes.)
+# for mpv, on purpose. (See docs/design-notes.md.)
 configure_audio() {
   (( UPMIX_SURROUND )) || return 0
 

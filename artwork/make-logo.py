@@ -16,7 +16,7 @@ pixels per character cell. logo-hd.txt holds 2 x 4 pixels a cell, so the
 logo is 158 x 28 pixels in 79 x 7 cells. Cells that are empty, full or a top
 or bottom half use those characters; any other pattern is the private-use
 character U+E100 + its bit pattern (bit 0 top-left, bit 1 top-right, then
-row by row), which tools/make-console-fonts.py draws into the console fonts.
+row by row), which artwork/make-console-fonts.py draws into the console fonts.
 Each .txt has a .colors file beside it: a hex digit a cell, its character's
 colour times 4 plus its background's (see DARK, LETTER, SHADE, PAC below).
 lib/ui/art.sh shows logo-hd.txt only on the console, where those fonts are
@@ -24,11 +24,11 @@ loaded, and logo.txt everywhere else: the same design at half the
 resolution, in half blocks only, which every font has, with solid letters
 (there's no room for outlines).
 
-Run it again only to change the drawing, then tools/make-tux.py (it keeps
-the logo's patterns), tools/make-console-fonts.py (the patterns' glyphs)
-and tools/make-sddm-theme.py (logo.png, banner.png). The output is
+Run it again only to change the drawing, then artwork/make-tux.py (it keeps
+the logo's patterns), artwork/make-console-fonts.py (the patterns' glyphs)
+and artwork/make-sddm-theme.py (logo.png, banner.png). The output is
 committed:
-  tools/make-logo.py
+  artwork/make-logo.py
 """
 import functools
 import math

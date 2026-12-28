@@ -10,10 +10,10 @@ behind him with spiky arms and drops. The splat's shape comes from SEED
 (random, but the same every run).
 
 Two drawings of the same picture, 64 x 23 cells. tux-hd at the logo's
-resolution, 2 x 4 pixels a cell, in the cell patterns tools/make-logo.py
+resolution, 2 x 4 pixels a cell, in the cell patterns artwork/make-logo.py
 draws (the private-use character U+E100 + its bits, or a block character):
 those the logo uses, and at most TUX_PATTERNS more of its own, which
-tools/make-console-fonts.py adds to the console fonts with the logo's; any
+artwork/make-console-fonts.py adds to the console fonts with the logo's; any
 other pattern is drawn as its nearest. tux, 1 x 2 pixels a cell in half
 blocks, for when those fonts aren't loaded (lib/ui/art.sh's tux_lines picks,
 as logo_lines does).
@@ -25,10 +25,10 @@ with the 512-glyph font foregrounds too: so the splat is slot 5 (config.sh's
 CONSOLE_PALETTE), and the white belly, 15, comes out as 7 with that font.
 
 Needs ffmpeg, to read the image. Run it again to change the drawing, and
-after tools/make-logo.py (the patterns it shares); then
-tools/make-console-fonts.py, for the new patterns' glyphs (lib/ui needs
+after artwork/make-logo.py (the patterns it shares); then
+artwork/make-console-fonts.py, for the new patterns' glyphs (lib/ui needs
 no change). The output is committed:
-  tools/make-tux.py
+  artwork/make-tux.py
 """
 import collections
 import math

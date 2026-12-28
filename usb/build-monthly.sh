@@ -3,7 +3,7 @@
 # monthly GitHub build does (.github/workflows/iso.yml):
 #
 #   docker run --rm --privileged -v "$PWD:/repo" -w /repo archlinux:latest \
-#     tools/ci-build-iso.sh OUTPUT.iso
+#     usb/build-monthly.sh OUTPUT.iso
 #
 # --privileged: the build loop-mounts the EFI image. As root, in a container
 # that's thrown away: it sets up pacman's keys, installs what the build
@@ -12,7 +12,7 @@
 # The image installs from BRANCH (default main), like any USB.
 set -euo pipefail
 
-output=${1:?usage: tools/ci-build-iso.sh OUTPUT.iso}
+output=${1:?usage: usb/build-monthly.sh OUTPUT.iso}
 
 pacman-key --init
 pacman-key --populate archlinux
@@ -23,4 +23,4 @@ printf 'builder ALL=(ALL) NOPASSWD: /usr/bin/pacman\n' > /etc/sudoers.d/builder
 chmod 440 /etc/sudoers.d/builder
 
 # The official ISO, fetched and verified, then the image built from it.
-tools/build-autoinstall-iso.sh --download --build-user=builder "$output"
+usb/build.sh --download --build-user=builder "$output"

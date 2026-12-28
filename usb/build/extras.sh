@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What the first Plasma session needs, fetched for the USB by
-# tools/build-autoinstall-iso.sh. Uses its work directory, and
+# usb/build.sh. Uses its work directory, and
 # lib/system.sh's repo_name.
 
 # What the first Plasma session (phases/plasma-tweaks.sh) would download:

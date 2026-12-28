@@ -5,7 +5,7 @@
 REPO=${REPO:-macaricol/arch}
 BRANCH=${BRANCH:-main}
 
-# ── Install media (tools/build-autoinstall-iso.sh) ─────────────────────
+# ── Install media (usb/build.sh) ───────────────────────────────────────
 # Where the builder fetches the official ISO from when you don't hand it one.
 # Any Arch mirror works; this is the project's own geo-balanced one.
 ISO_MIRROR='https://geo.mirror.pkgbuild.com/iso/latest'
@@ -87,7 +87,7 @@ GAMING_PACKAGES=(steam)  # only installed when a supported GPU was detected, see
 # built from source (all but -bin) come prebuilt on the USB. skwd-wall, the
 # wallpaper picker, comes as four, from two recipes.
 AUR_PACKAGES=(paru zen-browser-bin qview skwd-paper-bin skwd-deck-bin skwd-wall-v2-bin skwd-paper-plasma)
-# The -bin ones the USB carries prebuilt too (tools/build-autoinstall-iso.sh;
+# The -bin ones the USB carries prebuilt too (usb/build.sh;
 # a -bin package is only a download, otherwise left to installs): skwd-wall's,
 # a beta, so an install doesn't depend on its downloads being up then.
 AUR_PREBUILT_BIN=(skwd-paper-bin skwd-deck-bin skwd-wall-v2-bin)
@@ -130,7 +130,7 @@ BRIGHTNESS=80
 
 # ── Look & feel ────────────────────────────────────────────────────────
 # The login screen: the archman theme (assets/sddm/archman), an Omarchy-style
-# unlock screen in the installer's look (rebuild with tools/make-sddm-theme.py).
+# unlock screen in the installer's look (rebuild with artwork/make-sddm-theme.py).
 SDDM_THEME='archman'
 # Installed too, with its fonts: it stays available as an alternative login
 # theme in System Settings.
@@ -143,7 +143,7 @@ WALLPAPERS_DIR=/usr/share/wallpapers/archman
 WALLPAPER="$WALLPAPERS_DIR/synthwave-city-sunset.jpg"
 # The icon theme: YAMIS (yet another monochrome icon set), the repo itself,
 # installed under ICON_THEME; and the one applied, ICON_THEME_APPLIED, which
-# inherits it: assets/icons/YAMIS-Grey (tools/make-yamis-grey.py), its
+# inherits it: assets/icons/YAMIS-Grey (artwork/make-yamis-grey.py), its
 # folders, Trash and Recent Files toned down to a grey.
 ICON_THEME_REPO='https://bitbucket.org/dirn-typo/yet-another-monochrome-icon-set.git'
 ICON_THEME='YAMIS'

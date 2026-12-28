@@ -19,9 +19,9 @@ It also writes assets/logo/banner.png, the same logo on the palette's
 background with a margin, for the top of the README.
 
 Run it again after changing the logo, the fonts, the palette or the tagline
-(last, after tools/make-logo.py and tools/make-console-fonts.py); the
+(last, after artwork/make-logo.py and artwork/make-console-fonts.py); the
 output is committed:
-  tools/make-sddm-theme.py
+  artwork/make-sddm-theme.py
 """
 import importlib.util
 import math
@@ -36,7 +36,7 @@ sys.dont_write_bytecode = True   # no __pycache__ from importing the font tool
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets" / "sddm" / "archman"
 
-spec = importlib.util.spec_from_file_location("fonts", ROOT / "tools" / "make-console-fonts.py")
+spec = importlib.util.spec_from_file_location("fonts", ROOT / "artwork" / "make-console-fonts.py")
 fonts = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fonts)
 

@@ -16,7 +16,7 @@ install_base() {
 
 # The download servers: the fastest ones in this country, or worldwide when
 # it isn't known or has none. Only those up to date with Arch (--delay): see
-# the README's "Mirrors are picked by location".
+# docs/design-notes.md's "Mirrors are picked by location".
 rank_mirrors() {
   local countries mirrorlist=/etc/pacman.d/mirrorlist
   countries=$(mirror_countries)

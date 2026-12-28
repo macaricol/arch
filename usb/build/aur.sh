@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The AUR packages tools/build-autoinstall-iso.sh builds into the USB, so
-# installs don't have to: how and why is in the README's design notes ("The
+# The AUR packages usb/build.sh builds into the USB, so
+# installs don't have to: how and why is in docs/design-notes.md ("The
 # AUR packages are built with the USB"). Uses its run and BUILD_USER, and
 # lib/system.sh's prebuilt_package.
 
