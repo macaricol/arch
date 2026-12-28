@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Patches an official Arch Linux ISO into an automated installer: it boots
-# straight into bootstrap.sh, no menu, no typing — and no archiso rebuild.
+# straight into on-boot/bootstrap.sh, no menu, no typing — and no archiso rebuild.
 #
 # How it works: main, below, is the list of steps. What's special about the
 # image, and why, is in docs/design-notes.md ("The USB is the official
@@ -13,8 +13,8 @@
 # config.sh, all but the -bin ones) into the ISO, so installs from it don't
 # compile them.
 #
-# This only produces a new ISO file; it never touches a block device. Test it
-# in a VM, then write it yourself:
+# This only produces a new ISO file, in out/ unless told otherwise; it never
+# touches a block device. Test it in a VM, then write it yourself:
 #   sudo dd if=OUTPUT.iso of=/dev/sdX bs=4M status=progress oflag=sync
 #
 # Usage: sudo usb/build.sh [input-arch.iso] [output.iso]
@@ -29,13 +29,15 @@ repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$repo_dir/config.sh"
 source "$repo_dir/lib/system.sh"   # where the USB keeps things (ISO_*), and its small helpers
 for part in fetch aur extras; do source "$repo_dir/usb/build/$part.sh"; done
-BOOTSTRAP_URL="https://raw.githubusercontent.com/$REPO/$BRANCH/bootstrap.sh"
+BOOTSTRAP_URL="https://raw.githubusercontent.com/$REPO/$BRANCH/usb/on-boot/bootstrap.sh"
+OUT_DIR=$repo_dir/out   # where images go: the ones made, and the official ones downloaded
 CMDLINE_FLAG=archauto   # on the kernel's command line: archauto.service then runs
 QUIET_OPTIONS='quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=false vt.global_cursor_default=0'
 
 main() {
   read_arguments "$@"
   check_requirements "$@"
+  make_out_folder
   make_work_folder
   get_official_iso
 
@@ -58,7 +60,7 @@ Usage: sudo $0 [input-arch.iso] [output.iso]
        sudo $0 --download [output.iso]
 
   input-arch.iso   an official Arch ISO to patch; omit it to be asked
-  output.iso       defaults to archlinux-autoinstall.iso
+  output.iso       defaults to archlinux-autoinstall.iso in $OUT_DIR
   -d, --download   fetch the latest official ISO instead of asking
   --build-user=NAME  prebuild the AUR packages with plain makepkg as NAME
                    (who can run sudo pacman without a password), not in a
@@ -90,10 +92,10 @@ read_arguments() {
     (( ${#positional[@]} <= 1 )) \
       || { echo "With --download, only an output path may be given." >&2; exit 1; }
     IN_ISO=
-    OUT_ISO=${positional[0]:-archlinux-autoinstall.iso}
+    OUT_ISO=${positional[0]:-$OUT_DIR/archlinux-autoinstall.iso}
   else
     IN_ISO=${positional[0]:-}
-    OUT_ISO=${positional[1]:-archlinux-autoinstall.iso}
+    OUT_ISO=${positional[1]:-$OUT_DIR/archlinux-autoinstall.iso}
   fi
 }
 
@@ -143,6 +145,19 @@ check_kernel() {
     echo "The kernel was updated, reboot before proceeding." >&2
     exit 1
   fi
+}
+
+# Yours, not root's.
+make_out_folder() {
+  [[ ! -d $OUT_DIR ]] || return 0
+  mkdir "$OUT_DIR"
+  give_to_user "$OUT_DIR"
+}
+
+# This runs as root: without it, you couldn't delete what it leaves without
+# sudo.
+give_to_user() {
+  if [[ -n ${SUDO_UID:-} ]]; then chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$1"; fi
 }
 
 # On disk, not in /tmp, which is usually in memory: it takes some 8 GB. On

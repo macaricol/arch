@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every user-tunable value lives here; the phases only read from this file.
 
-# ── Source repo (used by bootstrap.sh and the ISO builder) ──────────────
+# ── Source repo (what the USB downloads and installs) ──────────────────
 REPO=${REPO:-macaricol/arch}
 BRANCH=${BRANCH:-main}
 

@@ -24,7 +24,7 @@ verify_signature() {
   local iso=$1 out
   command -v pacman-key &>/dev/null \
     || { echo "    !! pacman-key not available — cannot verify authenticity" >&2; return; }
-  curl -fsL --max-time 60 -o "$work/iso.sig" "$ISO_MIRROR/$iso.sig" \
+  curl -fsL --max-time 60 -o "$work/iso.sig" "$ISO_MIRROR/${iso##*/}.sig" \
     || { echo "    !! no detached signature published — cannot verify authenticity" >&2; return; }
   echo "==> Verifying GPG signature..."
   if out=$(pacman-key --verify "$work/iso.sig" "$iso" 2>&1); then
@@ -37,49 +37,48 @@ verify_signature() {
   fi
 }
 
-# Downloads $1 from the mirror, discarding whatever was there before.
+# Downloads the ISO $1 from the mirror, discarding whatever was there before.
 refetch() {
   rm -f "$1"
-  curl -fL --progress-bar -o "$1" "$ISO_MIRROR/$1" \
+  curl -fL --progress-bar -o "$1" "$ISO_MIRROR/${1##*/}" \
     || { echo "Download failed" >&2; exit 1; }
 }
 
 # Sets IN_ISO to a verified copy of the latest official ISO, downloading it
-# into the current directory unless a good one is already sitting there.
+# into OUT_DIR unless a good one is already sitting there.
 download_iso() {
   echo "==> Looking up the latest official ISO..."
-  local name sum
+  local name sum iso
   read -r name sum < <(latest_iso_info) || true
   [[ -n ${name:-} && -n ${sum:-} ]] \
     || { echo "Couldn't parse an ISO name out of sha256sums.txt" >&2; exit 1; }
   echo "    latest release: $name"
+  iso=$OUT_DIR/$name
 
-  if [[ -f $name ]] && sha_ok "$name" "$sum"; then
+  if [[ -f $iso ]] && sha_ok "$iso" "$sum"; then
     echo "    already here and verified — not downloading it again"
   else
-    [[ -e $name ]] && echo "    local copy is stale or incomplete — resuming" || true
+    [[ -e $iso ]] && echo "    local copy is stale or incomplete — resuming" || true
     echo "==> Downloading $name..."
     # -C - continues an interrupted earlier run. Not every mirror serves byte
     # ranges, though, so fall back to a clean fetch rather than leaving the
     # stale stub in place to fail again on every future run.
-    curl -fL --progress-bar -C - -o "$name" "$ISO_MIRROR/$name" \
-      || { echo "    resume failed — starting over"; refetch "$name"; }
+    curl -fL --progress-bar -C - -o "$iso" "$ISO_MIRROR/$name" \
+      || { echo "    resume failed — starting over"; refetch "$iso"; }
     echo "==> Verifying SHA-256..."
-    if ! sha_ok "$name" "$sum"; then
+    if ! sha_ok "$iso" "$sum"; then
       # A leftover file of the right size but the wrong content makes -C - a
       # no-op, so resuming can never repair it. Throw it away and start clean,
       # otherwise every future run repeats this same failure.
       echo "    checksum mismatch — discarding and downloading afresh"
-      refetch "$name"
-      sha_ok "$name" "$sum" \
+      refetch "$iso"
+      sha_ok "$iso" "$sum" \
         || { echo "SHA-256 mismatch on $name — refusing to use it" >&2; exit 1; }
     fi
   fi
-  verify_signature "$name"
-  # We run as root, so without this the user is left with a root-owned 1.6G
-  # file they can't delete without sudo.
-  if [[ -n ${SUDO_UID:-} ]]; then chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$name"; fi
-  IN_ISO=$name
+  verify_signature "$iso"
+  give_to_user "$iso"
+  IN_ISO=$iso
 }
 
 ask_for_iso() {

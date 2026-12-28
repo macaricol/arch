@@ -3,7 +3,7 @@
 # monthly GitHub build does (.github/workflows/iso.yml):
 #
 #   docker run --rm --privileged -v "$PWD:/repo" -w /repo archlinux:latest \
-#     usb/build-monthly.sh OUTPUT.iso
+#     usb/build-monthly.sh out/OUTPUT.iso
 #
 # --privileged: the build loop-mounts the EFI image. As root, in a container
 # that's thrown away: it sets up pacman's keys, installs what the build

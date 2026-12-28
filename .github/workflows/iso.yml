@@ -36,14 +36,14 @@ jobs:
           echo "NAME=archman-$(date -u +%Y.%m.%d)" >> "$GITHUB_ENV"
           docker run --rm --privileged -v "$PWD:/repo" -w /repo \
             -e BRANCH="${{ github.ref_name }}" -e REPO="${{ github.repository }}" \
-            archlinux:latest usb/build-monthly.sh "archman-$(date -u +%Y.%m.%d).iso"
+            archlinux:latest usb/build-monthly.sh "out/archman-$(date -u +%Y.%m.%d).iso"
 
       - name: Publish it as a release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          official=$(ls archlinux-*-x86_64.iso | head -1)
-          gh release create "$NAME" "$NAME.iso" --title "ARCHMAN ${NAME#archman-}" --notes \
+          official=$(cd out && ls archlinux-*-x86_64.iso | head -1)
+          gh release create "$NAME" "out/$NAME.iso" --title "ARCHMAN ${NAME#archman-}" --notes \
             "The ARCHMAN USB image: write it to a USB stick (sudo dd if=$NAME.iso of=/dev/sdX bs=4M status=progress oflag=sync) and boot from it. Built from $official; installs from the ${{ github.ref_name }} branch."
 
       # Only these monthly ones: other releases are neither counted nor touched.

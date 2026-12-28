@@ -12,8 +12,8 @@
 #   main.sh plasma-tweaks   at the first login, as the user
 #
 # The USB (usb/on-boot/archauto.sh) starts the first two; install through
-# bootstrap.sh, which downloads this. Each phase is a file in phases/, and
-# its first function lists what it does, in order.
+# usb/on-boot/bootstrap.sh, which downloads this. Each phase is a file in
+# phases/, and its first function lists what it does, in order.
 set -euo pipefail
 
 SETUP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

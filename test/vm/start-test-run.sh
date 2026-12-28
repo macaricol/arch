@@ -7,13 +7,13 @@
 #
 # --wifi-test builds the image with simulated Wi-Fi networks, for trying the
 # Wi-Fi screen in the VM (see usb/build.sh). --reuse
-# skips the build: the VM boots the image already here (from the last round,
+# skips the build: the VM boots the image already in out/ (from the last round,
 # or usb/build.sh run by hand), as it is; for a change to
 # the installer alone, which the image downloads from GitHub anyway. --record
-# records the VM's screen, to archman-test-screen0.webm here (see
+# records the VM's screen, to out/archman-test-screen0.webm (see
 # test/vm/build-test-vm.sh); the last round's video goes either way.
-# OFFICIAL_ISO defaults to the newest official ISO here (archlinux-
-# YYYY.MM.DD-x86_64.iso, as the builder downloads it); with none here, the
+# OFFICIAL_ISO defaults to the newest official ISO in out/ (archlinux-
+# YYYY.MM.DD-x86_64.iso, as the builder downloads it); with none there, the
 # latest is downloaded, and kept for the next rounds. Run it as your
 # user, not with sudo: VirtualBox VMs belong to the user who made them. It
 # asks for your password for the build, which needs root.
@@ -34,13 +34,13 @@ while [[ ${1:-} == --* ]]; do
   esac
   shift
 done
-official=${1:-$(ls archlinux-[0-9]*-x86_64.iso 2>/dev/null | sort -V | tail -1 || true)}   # (ls fails with none)
-image=archlinux-autoinstall.iso
+official=${1:-$(ls out/archlinux-[0-9]*-x86_64.iso 2>/dev/null | sort -V | tail -1 || true)}   # (ls fails with none)
+image=out/archlinux-autoinstall.iso
 vm=archman-test
 
 (( EUID != 0 )) || { echo "Run this as your user, not with sudo (the VM is yours)." >&2; exit 1; }
 if (( reuse )); then
-  [[ -f $image ]] || { echo "No $image here to reuse: build one, without --reuse." >&2; exit 1; }
+  [[ -f $image ]] || { echo "No $image to reuse: build one, without --reuse." >&2; exit 1; }
   (( ${#build_options[@]} == 0 )) || echo "(--wifi-test does nothing with --reuse: the image is used as it was built.)"
 else
   [[ -z $official || -f $official ]] || { echo "No such ISO: $official" >&2; exit 1; }
@@ -60,10 +60,11 @@ if (( reuse )); then
   echo "==> Reusing $image (built $(date -r "$image" '+%Y-%m-%d %H:%M'))"
 else
   # Under another name until it's whole; what a failed build leaves is removed.
-  new=new-$image
+  new=out/new-${image#out/}
+  mkdir -p out
   trap 'rm -f "$new"' EXIT
   rm -f "$new"
-  echo "==> Building $image from ${official:-the latest official ISO (none here)}, for branch $branch"
+  echo "==> Building $image from ${official:-the latest official ISO (none in out/)}, for branch $branch"
   sudo BRANCH="$branch" usb/build.sh "${build_options[@]}" "${official:---download}" "$new"
   sudo chown "$(id -u):$(id -g)" "$new"   # yours, not root's
 fi

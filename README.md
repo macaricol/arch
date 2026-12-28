@@ -18,7 +18,7 @@ the computer from it:
 
     sudo pacman -S --needed libisoburn squashfs-tools devtools git curl
     sudo usb/build.sh
-    sudo dd if=archlinux-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sync
+    sudo dd if=out/archlinux-autoinstall.iso of=/dev/sdX bs=4M status=progress oflag=sync
 
 It boots straight into the installer. Pick your keyboard layout (the one
 of where you are comes first); without a cable, that comes on the Wi-Fi
@@ -103,10 +103,11 @@ and an explicit path still works as before:
     sudo usb/build.sh --download my-autoinstall.iso
     sudo usb/build.sh archlinux-x86_64.iso archlinux-autoinstall.iso
 
-Downloads land in the current directory under their dated release name, are
-checked against the mirror's `sha256sums.txt` and GPG-verified against the
-pacman keyring, and are reused instead of re-fetched on later runs. The
-mirror is `ISO_MIRROR` in `config.sh`.
+The image goes in `out/`, unless you give it a path. Downloads land there
+too, under their dated release name; they're checked against the mirror's
+`sha256sums.txt` and GPG-verified against the pacman keyring, and reused
+instead of re-fetched on later runs. The mirror is `ISO_MIRROR` in
+`config.sh`.
 
 ## How it fits together
 
@@ -128,7 +129,6 @@ USB, built and started) read the same way, from `main`.
 
 The files:
 
-    bootstrap.sh             fetched by the USB at boot: the repo tarball to /tmp (any branch, / in its name too), then main.sh install
     main.sh <phase>          start reading here: the phases, in order; loads config + lib, runs one of them
     config.sh                every tunable value: locale, disk, package lists, theme
     assets/logo/             the logo drawn above every step (artwork/make-logo.py): logo.txt,
@@ -163,7 +163,10 @@ The files:
       build.sh                 the official ISO, patched into the ARCHMAN USB
       build/                   its parts: fetch.sh, the official ISO; aur.sh, the prebuilt packages; extras.sh, icons and widgets
       build-monthly.sh         what the monthly build runs, in a clean Arch container
-      on-boot/                 what the USB runs when it starts: archauto.sh, and its splash, fb-logo.py
+      on-boot/                 what runs when the USB starts:
+        archauto.sh              the splash and the network, then bootstrap.sh from GitHub
+        fb-logo.py               the splash's logo
+        bootstrap.sh             the repo's tarball to /tmp (any branch, / in its name too), then main.sh install
     artwork/                 the scripts that draw what's in assets/ (make-*.py; cells.py, shared): only for changing the drawings
     .github/workflows/       iso.yml, the monthly build; check.yml, test/check.sh on every push
     test/                    for testing only, never part of an install:
@@ -175,6 +178,7 @@ The files:
         start-test-run.sh        a fresh test round: the USB rebuilt (or --reuse'd), a new VM booted from it (--record: a video)
         build-test-vm.sh         the VM itself
         wifi-test.sh             simulated Wi-Fi networks, on a USB built --wifi-test only
+    out/                     the images built and downloaded, and the test VM's video (made when needed, not in git)
     docs/                    design-notes.md, why things are as they are; packages.md, what gets installed;
                              manual-install.txt, the bare commands, for installing by hand if the installer fails
 
